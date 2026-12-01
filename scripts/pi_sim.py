@@ -27,7 +27,7 @@ import websockets
 
 sys.path.insert(0, "/pi")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pi"))
-from speech_upload import TrialRecorder  # noqa: E402
+from speech_upload import TrialRecorder
 
 log = logging.getLogger("pi_sim")
 

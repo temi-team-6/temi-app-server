@@ -2,12 +2,15 @@
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 
 from .. import analysis, llm
+from ..config import settings
 from ..db import SessionLocal
+from ..hub import hub
 from ..models import (
     Condition,
     GameResult,
@@ -22,6 +25,7 @@ from ..models import (
 )
 from ..protocol import (
     GameCompleted,
+    GameRequest,
     SafetyAlert,
     VideoCallResult,
 )
@@ -30,6 +34,9 @@ from .walk import RETRY_SAY, WALK_PLAN, WalkFlow
 
 log = logging.getLogger(__name__)
 
+
+GAME_NAMES = {GameType.WHACK: "두더지 잡기", GameType.STROOP: "색깔 맞히기", GameType.MEMORY: "그림 카드"}
+NO_CARD_SAY = "게임을 하려면 먼저 카드를 찍어 주세요."
 
 PAIN_WORDS = ("아파", "아퍼", "아프", "통증")
 SEVERE_WORDS = ("못 일어", "일어설 수가 없", "일어날 수가 없", "못 움직", "많이 아파")
@@ -267,6 +274,33 @@ class CareFlow(WalkFlow):
             await self._finish(SessionStatus.ABORTED, "emergency_call_connected")
         else:
             await self._call_next()
+
+    async def _on_game_request(self, m: GameRequest) -> None:
+        """Temi 화면의 게임 버튼. 누구 게임인지는 바로 전에 찍은 카드로 정한다.
+
+        - 검사가 진행 중이면(카드를 찍자마자 누른 경우 포함) 지금 걷기를 멈추고 같은 검사에서 게임으로 넘어간다.
+        - 검사가 끝났어도 카드를 찍은 지 settings.game_card_window_s 안이면 그 어르신의 게임 검사를 새로 연다.
+        - 찍은 카드가 없거나 오래됐으면 카드를 먼저 찍어 달라고 한다(누구 기록인지 모르면 저장할 수 없다).
+        """
+        st = self.state
+        if st is not None:
+            if st.mode in ("game", "video_call"):
+                log.info("ignored game.request while %s", st.mode)
+                return
+            self._cancel_listener()
+            await self._abort_trial("switched_to_game")
+            st.paused = None
+        else:
+            card = self.last_card
+            if card is None or time.monotonic() - card[1] > settings.game_card_window_s:
+                await self._temi("temi.say", {"text": NO_CARD_SAY})
+                return
+            resident = await self._open_session(card[0], synthetic=getattr(hub.devices.get("pi"), "virtual", False))
+            st = self._require_state()
+            st.step = len(WALK_PLAN)  # 걷기 없이 게임만 하는 검사
+            name = GAME_NAMES.get(m.game_type, "게임")
+            await self._temi("temi.say", {"text": f"{resident.name}님, {name} 게임을 해 볼게요."})
+        await self._start_game(m.game_type, m.level)
 
     async def _start_game(self, game_type: GameType, level: int) -> None:
         st = self._require_state()

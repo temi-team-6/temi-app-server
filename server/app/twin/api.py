@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from ..auth import current_user
 from ..config import settings
-from ..models import Role, User
+from ..models import GameType, Role, User
 from .control import TwinError, twin
 from .devices import WalkKind
 
@@ -37,6 +37,10 @@ class RfidIn(BaseModel):
 
 class CallIn(BaseModel):
     answered: bool
+
+
+class GameIn(BaseModel):
+    game_type: GameType = GameType.WHACK
 
 
 class WalkIn(BaseModel):
@@ -94,6 +98,11 @@ async def walk(body: WalkIn) -> dict[str, Any]:
 @router.post("/pi/fall")
 async def fall() -> dict[str, Any]:
     return await _guard(twin.fall())
+
+
+@router.post("/temi/game")
+async def request_game(body: GameIn) -> dict[str, Any]:
+    return await _guard(twin.request_game(body.game_type.value))
 
 
 @router.post("/pi/game")

@@ -129,6 +129,10 @@ class Twin:
             raise TwinError("걸려 온 영상통화가 없습니다.")
         await devices.send("temi", "video_call.result", {"staff_id": call["payload"]["staff_id"], "answered": answered})
 
+    async def request_game(self, game_type: str) -> None:
+        """Temi 화면의 게임 버튼을 누른다(가상 Temi). 누구 게임인지는 서버가 바로 전에 찍은 카드로 정한다."""
+        await self._require("temi").send("temi", "game.request", {"game_type": game_type})
+
     async def finish_game(self) -> None:
         game = monitor.world["game"]
         if not game or game.get("state") != "running":

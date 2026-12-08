@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -82,6 +83,15 @@ async def explain_walk(result: dict[str, Any], confirmed: bool) -> str:
 
 class WalkFlow(AgentCore):
     async def start_session(self, resident_id: int, *, synthetic: bool = False) -> int:
+        resident = await self._open_session(resident_id, synthetic=synthetic)
+        greeting = await self._line("greet", "어르신이 카드를 찍어 오늘 보행 검사를 시작한다. 인사하고 검사를 시작한다고 말한다.",
+                                    f"{resident.name}님, 안녕하세요. 오늘도 걷기 검사를 해볼게요.")
+        await self._temi("temi.say", {"text": greeting})
+        await self._start_trial(WALK_PLAN[0], attempt=1)
+        return self._require_state().session_id
+
+    async def _open_session(self, resident_id: int, *, synthetic: bool) -> Resident:
+        """진행 중인 검사가 있으면 닫고 새 검사(세션)를 연다. 무엇을 할지는 부른 쪽이 정한다."""
         async with SessionLocal() as db:
             resident = await db.get(Resident, resident_id)
             if resident is None:
@@ -93,11 +103,7 @@ class WalkFlow(AgentCore):
             db.add(session)
             await db.commit()
             self.state = SessionState(session.id, resident.id, resident.name)
-        greeting = await self._line("greet", "어르신이 카드를 찍어 오늘 보행 검사를 시작한다. 인사하고 검사를 시작한다고 말한다.",
-                                    f"{resident.name}님, 안녕하세요. 오늘도 걷기 검사를 해볼게요.")
-        await self._temi("temi.say", {"text": greeting})
-        await self._start_trial(WALK_PLAN[0], attempt=1)
-        return self.state.session_id
+        return resident
 
     async def _on_rfid(self, tag: str) -> None:
         async with SessionLocal() as db:
@@ -105,6 +111,7 @@ class WalkFlow(AgentCore):
         if resident is None:
             await self._temi("temi.say", {"text": "등록되지 않은 카드예요. 선생님께 확인해 주세요."})
             return
+        self.last_card = (resident.id, time.monotonic())
         await self.start_session(resident.id, synthetic=getattr(hub.devices.get("pi"), "virtual", False))
 
     async def _start_trial(self, condition: Condition, attempt: int) -> None:

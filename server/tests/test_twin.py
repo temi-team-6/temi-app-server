@@ -158,3 +158,22 @@ async def test_twin_api_will_not_replace_a_real_device(client: AsyncClient, monk
 
     assert res.status_code == 409
     assert "실제 temi" in res.json()["detail"]
+
+
+async def test_temi_game_button_after_a_card_runs_whack_on_the_virtual_pi(fresh_state: None) -> None:
+    twin = Twin(pace=0)
+    await twin.set_device("pi", True)
+    await twin.set_device("temi", True)
+    assert twin.devices is not None
+    pi = twin.devices.pi
+
+    await twin.rfid("RFID-A-0001")
+    await pi.wait_for("trial.go")
+    await twin.request_game("whack")
+    start = await pi.wait_for("game.start")
+    assert monitor.world["game"] is not None and monitor.world["game"]["game_type"] == "whack"
+
+    await twin.finish_game()
+    await twin.devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
+    assert start["payload"]["game_type"] == "whack" and agent.state is None
+    await twin.stop()

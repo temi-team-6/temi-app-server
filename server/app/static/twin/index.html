@@ -187,6 +187,7 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
         <div class="row">
           <button type="button" data-call="true">통화 받음</button>
           <button type="button" data-call="false">통화 안 받음</button>
+          <button type="button" id="gameStart">Temi 게임 버튼(두더지)</button>
           <button type="button" id="gameDone">게임 결과 보내기</button>
         </div>
       </div>
@@ -336,7 +337,7 @@ async function refreshStatus() {
     twinEnabled = false; $("twinOff").classList.remove("hidden");
     renderScenarios({ scenarios: [], running: null });
   }
-  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameDone,#stop,#speechForm button")
+  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameStart,#gameDone,#stop,#speechForm button")
     .forEach((b) => { b.disabled = !twinEnabled; });
 }
 
@@ -399,6 +400,7 @@ $("voice").onclick = () => {
   $("voice").textContent = voiceOn ? "Temi 음성 끄기" : "Temi 음성 켜기";
 };
 $("fall").onclick = () => act(() => api("/api/twin/pi/fall", { method: "POST" }));
+$("gameStart").onclick = () => act(() => api("/api/twin/temi/game", { method: "POST", body: JSON.stringify({ game_type: "whack" }) }));
 $("gameDone").onclick = () => act(() => api("/api/twin/pi/game", { method: "POST" }));
 $("stop").onclick = () => act(() => api("/api/twin/stop", { method: "POST" }));
 

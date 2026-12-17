@@ -56,6 +56,7 @@ async def fresh_state(migrated_schema: None) -> AsyncIterator[None]:
     await seed()
     hub.devices.clear()
     hub.apps.clear()
+    hub.heartbeats.clear()
     monitor.reset()
     agent.state = None
     yield

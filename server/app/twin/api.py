@@ -1,7 +1,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..config import settings
@@ -43,6 +43,10 @@ class WalkIn(BaseModel):
     result: WalkKind
 
 
+class GotoIn(BaseModel):
+    location: str = Field(min_length=1)
+
+
 async def _guard(action: Any) -> dict[str, Any]:
     try:
         await action
@@ -79,6 +83,11 @@ async def speech(body: SpeechIn) -> dict[str, Any]:
 @router.post("/temi/call")
 async def call(body: CallIn) -> dict[str, Any]:
     return await _guard(twin.answer_call(body.answered))
+
+
+@router.post("/temi/goto")
+async def goto(body: GotoIn) -> dict[str, Any]:
+    return await _guard(twin.goto(body.location))
 
 
 @router.post("/pi/rfid")

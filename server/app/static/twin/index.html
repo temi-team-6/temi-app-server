@@ -411,9 +411,10 @@ $("fall").onclick = () => act(() => api("/api/twin/pi/fall", { method: "POST" })
 $("gameDone").onclick = () => act(() => api("/api/twin/pi/game", { method: "POST" }));
 $("stop").onclick = () => act(() => api("/api/twin/stop", { method: "POST" }));
 
-function deviceChip(id, name, mode) {
+function deviceChip(id, name, mode, beat) {
   const el = $(id); el.dataset.mode = mode;
-  el.textContent = `${name} ${{ real: "실제", virtual: "가상", offline: "끊김" }[mode]}`;
+  el.textContent = `${name} ${{ real: "실제", virtual: "가상", offline: "끊김" }[mode]}${beat ? ` · ${beat.ips.join(", ")}` : ""}`;
+  el.title = beat ? `${beat.hostname} · ${beat.ssid ?? "와이파이 없음"} · ${new Date(beat.at).toLocaleTimeString()} 보고` : "";
 }
 
 function slot(name) { return SLOTS[name] || SLOTS["보행_측정"]; }
@@ -421,7 +422,8 @@ function slot(name) { return SLOTS[name] || SLOTS["보행_측정"]; }
 function render(msg) {
   const { agent, devices, world } = msg;
   if (devices) {
-    deviceChip("chipTemi", "Temi", devices.temi); deviceChip("chipPi", "Pi", devices.pi);
+    deviceChip("chipTemi", "Temi", devices.temi, devices.heartbeats?.temi);
+    deviceChip("chipPi", "Pi", devices.pi, devices.heartbeats?.pi);
     $("chipApps").textContent = `앱 ${devices.apps}`;
     document.querySelectorAll("[data-device]").forEach((b) => { b.setAttribute("aria-pressed", String(devices[b.dataset.device] === "virtual")); });
   }

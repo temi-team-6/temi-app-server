@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from fastapi import WebSocket
@@ -27,11 +28,15 @@ class Hub:
     def __init__(self) -> None:
         self.devices: dict[str, DeviceSocket] = {}
         self.apps: set[AppClient] = set()
+        self.heartbeats: dict[str, dict[str, Any]] = {}
 
     def device_modes(self) -> dict[str, Any]:
         modes = {name: ("virtual" if getattr(self.devices.get(name), "virtual", False) else "real")
                  if name in self.devices else "offline" for name in ("temi", "pi")}
-        return {**modes, "apps": len(self.apps)}
+        return {**modes, "apps": len(self.apps), "heartbeats": self.heartbeats}
+
+    def heartbeat(self, device: str, info: dict[str, Any]) -> None:
+        self.heartbeats[device] = {**info, "at": datetime.now(UTC).isoformat()}
 
     async def send_device(self, device: str, msg: dict[str, Any]) -> bool:
         ws = self.devices.get(device)

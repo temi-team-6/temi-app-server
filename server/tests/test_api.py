@@ -66,3 +66,8 @@ async def test_seed_has_pending_example_requests(client: AsyncClient) -> None:
         res = await client.get("/api/requests?status=pending", headers=await login(client, username))
         assert res.status_code == 200
         assert {r["kind"] for r in res.json()} == expected_kinds, username
+
+
+async def test_web_app_is_served_under_app(client: AsyncClient) -> None:
+    res = await client.get("/app/")
+    assert res.status_code == 200 and "flutter_bootstrap.js" in res.text

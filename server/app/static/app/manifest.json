@@ -1,0 +1,35 @@
+{
+    "name": "Temi Care",
+    "short_name": "Temi Care",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#F6F8F7",
+    "theme_color": "#176F70",
+    "description": "Temi 이중과제 보행 검사 · 보호자·요양사 앱",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

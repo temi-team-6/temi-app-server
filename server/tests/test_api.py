@@ -1,5 +1,7 @@
 from httpx import AsyncClient
 
+from app.config import settings
+
 from .conftest import get_user, login
 from .fakes import FakeDevices, connect_app
 
@@ -35,6 +37,20 @@ async def test_goto_failed_is_accepted_from_temi(devices: FakeDevices) -> None:
     await devices.send("temi", "temi.goto_failed", {"location": "보행_시작", "reason": "obstacle"})
 
     assert devices.temi.of_type("error") == []
+
+
+async def test_pi_heartbeat_shows_its_address_to_staff_only(client: AsyncClient) -> None:
+    beat = {"hostname": "temiproject", "ips": ["172.17.66.125"], "ssid": "eduroam"}
+
+    sent = await client.post("/api/devices/heartbeat", json=beat, headers={"Authorization": f"Bearer {settings.pi_token}"})
+    staff = await client.get("/api/devices", headers=await login(client, "staff1"))
+    guardian = await client.get("/api/devices", headers=await login(client, "guardian_a"))
+
+    assert sent.status_code == 200
+    assert staff.status_code == 200
+    assert {k: staff.json()["heartbeats"]["pi"][k] for k in beat} == beat
+    assert staff.json()["pi"] == "offline"
+    assert guardian.status_code == 403
 
 
 async def test_health_reports_deployed_commit(client: AsyncClient) -> None:

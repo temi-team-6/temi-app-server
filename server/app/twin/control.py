@@ -4,6 +4,7 @@ from typing import Any
 
 from ..agent import agent
 from ..hub import hub
+from ..protocol import make
 from .devices import GAME_RESULT, GOOD_WALK, TEMI_GAMES, WALK_CHANGES, VirtualDevices, WalkKind
 from .monitor import monitor
 from .scenarios import SCENARIOS, Ctx
@@ -132,6 +133,12 @@ class Twin:
     async def request_game(self, game_type: str) -> None:
         """Temi 화면의 게임 버튼을 누른다(가상 Temi). 누구 게임인지는 서버가 바로 전에 찍은 카드로 정한다."""
         await self._require("temi").send("temi", "game.request", {"game_type": game_type})
+
+    async def goto(self, location: str) -> None:
+        if agent.state is not None:
+            raise TwinError("진행 중인 검사가 있습니다. 먼저 중지하세요.")
+        if not await hub.send_device("temi", make("temi.goto", {"location": location})):
+            raise TwinError("Temi가 연결돼 있지 않습니다.")
 
     async def finish_game(self) -> None:
         game = monitor.world["game"]

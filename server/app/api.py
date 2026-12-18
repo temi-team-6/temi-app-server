@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -62,6 +64,12 @@ class ObservationIn(BaseModel):
 class ChatIn(BaseModel):
     resident_id: int
     message: str
+
+
+class HeartbeatIn(BaseModel):
+    hostname: str
+    ips: list[str]
+    ssid: str | None = None
 
 
 class StartSessionIn(BaseModel):
@@ -222,6 +230,22 @@ async def dev_start_session(body: StartSessionIn, user: User = Depends(current_u
         return StartSessionOut(session_id=await agent.start_session(body.resident_id))
     except LookupError as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+
+
+# ---- 기기 주소: 학교 망은 기기끼리 서로 보이지 않아, 기기가 자기 내부 IP를 알려 SSH로 찾아 들어간다 ----
+
+@router.post("/devices/heartbeat", tags=["devices"])
+async def device_heartbeat(body: HeartbeatIn, device: str = Depends(current_device)) -> dict[str, Any]:
+    hub.heartbeat(device, body.model_dump())
+    await monitor.broadcast()
+    return hub.heartbeats[device]
+
+
+@router.get("/devices", tags=["system"])
+async def list_devices(user: User = Depends(current_user)) -> dict[str, Any]:
+    if user.role != Role.STAFF:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "staff only")
+    return hub.device_modes()
 
 
 # ---- 기기 음성 업로드: Pi는 녹음만 하고, 서버가 Gemini로 받아 적는다(app/stt.py) ----

@@ -79,7 +79,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 - 재생이 끝나면 `temi.say_done`을 보낸다(내장 TTS의 완료 콜백과 같은 시점). 받기나 재생에 실패하면 `text`를 내장 TTS로 말하고 똑같이 `temi.say_done`을 보낸다.
 - 새로 등록한 어르신 이름 인사처럼 목록에 없는 문장은 `audio_url` 없이 온다. 파일은 `scripts/gen_temi_voice.py`로 만들고, 대사를 바꾸면 다시 실행해 커밋한다.
 
-`temi.goto`는 형식만 정해 두었다. 에이전트는 아직 보내지 않는다(보행 구간 시범 이동에서 쓸 예정).
+`temi.goto`는 에이전트가 아직 보내지 않는다(보행 구간 시범 이동에서 쓸 예정). 트윈의 'Temi 이동'(`POST /api/twin/temi/goto`)으로 보낼 수 있다.
 
 ### Temi → 서버
 
@@ -262,6 +262,8 @@ trial.completed ─▶ 유효 판정
 | GET | `/api/residents/{id}/chat` | 내 계정의 챗봇 대화(오래된 순). 항목 `{id, role: user\|assistant, text, mock, created_at}`. 다른 계정의 대화는 보이지 않는다 |
 | POST | `/api/trials/{id}/speech` | Pi 전용. 이중과제 걷기 녹음 업로드 → 받아 적기·채점(4장 "음성 업로드") |
 | POST | `/api/speech` | Pi 전용. 검사 중 짧은 말 녹음 업로드 → 받아 적어 `speech.heard`로 처리 |
+| POST | `/api/devices/heartbeat` | 기기 토큰. `{hostname, ips, ssid?}`. 학교 망은 기기끼리 서로 보이지 않아 기기가 자기 내부 IP를 알린다(Pi는 부팅 뒤 1분마다). 서버 메모리에만 둠다 |
+| GET | `/api/devices` | 요양사 전용. 기기별 연결(`real`·`virtual`·`offline`), 앱 연결 수, 마지막 heartbeat(`{hostname, ips, ssid, at}`). 트윈 기기 칩에도 IP가 보인다 |
 | POST | `/api/dev/sessions/start` | 개발용. RFID 없이 검사 시작. 요양사 계정만(보호자는 403) |
 | GET | `/api/health` | 연결된 기기 목록, 배포된 커밋(`commit`) |
 

@@ -149,6 +149,21 @@ async def test_twin_api_is_staff_only_and_off_by_default(client: AsyncClient, mo
     assert {s["id"] for s in status.json()["scenarios"]} == set(SCENARIOS)
 
 
+async def test_twin_api_sends_temi_to_a_saved_location(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "twin_enabled", True)
+    staff = await login(client, "staff1")
+    offline = await client.post("/api/twin/temi/goto", json={"location": "Test_spot"}, headers=staff)
+    temi = FakeDevices(pace=0, attach=("temi",))
+
+    res = await client.post("/api/twin/temi/goto", json={"location": "Test_spot"}, headers=staff)
+    await temi.drain()
+
+    assert offline.status_code == 409
+    assert res.status_code == 200
+    assert temi.temi.of_type("temi.goto")[-1]["payload"] == {"location": "Test_spot"}
+    assert monitor.world["temi"]["location"] == "Test_spot"
+
+
 async def test_twin_api_will_not_replace_a_real_device(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "twin_enabled", True)
     hub.devices["temi"] = FakeSocket()

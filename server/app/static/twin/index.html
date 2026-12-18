@@ -124,7 +124,8 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
   <h1>Temi 트윈</h1>
   <div class="chips" aria-live="polite">
     <span class="chip" id="chipMonitor">상태판 연결 중</span>
-    <span class="chip" id="chipTemi" data-mode="offline">Temi 끊김</span>
+    <span class="chip" id="chipTemi" data-mode="offline">Temi 앱 끊김</span>
+    <span class="chip" id="chipTemiHost" data-mode="offline">Temi 기기 보고 없음</span>
     <span class="chip" id="chipPi" data-mode="offline">Pi 프로그램 끊김</span>
     <span class="chip" id="chipPiHost" data-mode="offline">Pi 기기 보고 없음</span>
     <span class="chip" id="chipApps">앱 0</span>
@@ -429,17 +430,21 @@ function hostChip(id, name, beat) {
   el.textContent = beat ? `${name} 기기 ${online ? "온라인" : "오프라인"} · ${beat.ips.join(", ")}` : `${name} 기기 보고 없음`;
   el.title = beat ? `${beat.hostname} · ${beat.ssid ?? "와이파이 없음"} · 마지막 보고 ${new Date(beat.at).toLocaleTimeString()}` : "";
 }
-setInterval(() => hostChip("chipPiHost", "Pi", lastBeats.pi), 30000);
+function hostChips() {
+  hostChip("chipTemiHost", "Temi", lastBeats.temi);
+  hostChip("chipPiHost", "Pi", lastBeats.pi);
+}
+setInterval(hostChips, 30000);
 
 function slot(name) { return SLOTS[name] || SLOTS["보행_측정"]; }
 
 function render(msg) {
   const { agent, devices, world } = msg;
   if (devices) {
-    deviceChip("chipTemi", "Temi", devices.temi);
+    deviceChip("chipTemi", "Temi 앱", devices.temi);
     deviceChip("chipPi", "Pi 프로그램", devices.pi);
     lastBeats = devices.heartbeats || {};
-    hostChip("chipPiHost", "Pi", lastBeats.pi);
+    hostChips();
     $("chipApps").textContent = `앱 ${devices.apps}`;
     document.querySelectorAll("[data-device]").forEach((b) => { b.setAttribute("aria-pressed", String(devices[b.dataset.device] === "virtual")); });
   }

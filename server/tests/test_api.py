@@ -40,7 +40,7 @@ async def test_goto_failed_is_accepted_from_temi(devices: FakeDevices) -> None:
 
 
 async def test_pi_heartbeat_shows_its_address_to_staff_only(client: AsyncClient) -> None:
-    beat = {"hostname": "temiproject", "ips": ["172.17.66.125"], "ssid": "eduroam"}
+    beat = {"hostname": "temiproject", "ips": ["172.17.66.125"], "ssid": "eduroam", "battery_percent": 63, "charging": True}
 
     sent = await client.post("/api/devices/heartbeat", json=beat, headers={"Authorization": f"Bearer {settings.pi_token}"})
     staff = await client.get("/api/devices", headers=await login(client, "staff1"))

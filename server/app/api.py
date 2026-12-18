@@ -70,6 +70,8 @@ class HeartbeatIn(BaseModel):
     hostname: str
     ips: list[str]
     ssid: str | None = None
+    battery_percent: int | None = None
+    charging: bool | None = None
 
 
 class StartSessionIn(BaseModel):

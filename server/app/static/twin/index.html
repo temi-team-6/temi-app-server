@@ -427,7 +427,8 @@ function hostChip(id, name, beat) {
   const el = $(id);
   const online = !!beat && Date.now() - new Date(beat.at).getTime() < HEARTBEAT_STALE_MS;
   el.dataset.mode = online ? "real" : "offline";
-  el.textContent = beat ? `${name} 기기 ${online ? "온라인" : "오프라인"} · ${beat.ips.join(", ")}` : `${name} 기기 보고 없음`;
+  const battery = beat?.battery_percent == null ? "" : ` · 배터리 ${beat.battery_percent}%${beat.charging ? " 충전 중" : ""}`;
+  el.textContent = beat ? `${name} 기기 ${online ? "온라인" : "오프라인"} · ${beat.ips.join(", ")}${battery}` : `${name} 기기 보고 없음`;
   el.title = beat ? `${beat.hostname} · ${beat.ssid ?? "와이파이 없음"} · 마지막 보고 ${new Date(beat.at).toLocaleTimeString()}` : "";
 }
 function hostChips() {

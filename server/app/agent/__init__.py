@@ -51,6 +51,8 @@ class Agent(GuardianFlow):
             waiting = "say_done"
         elif st.trial_id is not None and not st.ready.is_set():
             waiting = "trial.ready"
+        elif st.moving_to is not None:
+            waiting = "temi.arrived"
         else:
             waiting = None
         return {
@@ -111,8 +113,10 @@ class Agent(GuardianFlow):
                 await self._on_video_call_result(payload)
             case Arrived():
                 log.info("temi arrived at %s", payload.location)
+                self._on_arrived(payload.location)
             case GotoFailed():
                 log.warning("temi failed to reach %s: %s", payload.location, payload.reason)
+                self._on_goto_failed(payload.location, payload.reason)
             case TrialProgress():
                 pass
         await monitor.broadcast()

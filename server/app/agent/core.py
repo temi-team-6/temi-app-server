@@ -76,6 +76,10 @@ class SessionState:
     # AI가 발화를 판단하는 작업과, 그동안 들어와 다음 판단에 한데 넘길 말 덩어리들(care.py)
     listener: asyncio.Task[None] | None = None
     heard: list[str] = field(default_factory=list)
+    # Temi가 가는 중인 저장 위치와, 도착(temi.arrived)·실패(temi.goto_failed)를 기다리는 신호
+    moving_to: str | None = None
+    moved: asyncio.Event = field(default_factory=asyncio.Event)
+    move_error: str | None = None
 
 
 class AgentCore:
@@ -86,6 +90,8 @@ class AgentCore:
         self._speech_done: dict[int, asyncio.Event] = {}
         # 마지막으로 카드를 찍은 어르신과 그 시각(time.monotonic). Temi의 게임 버튼이 누구 게임인지 정한다.
         self.last_card: tuple[int, float] | None = None
+        # Temi가 마지막으로 도착을 알린 저장 위치. 이미 그 자리면 "갈게요"라고 말하지 않는다.
+        self.temi_location: str | None = None
 
     def speech_scored(self, trial_id: int) -> None:
         self._speech_done.setdefault(trial_id, asyncio.Event()).set()
@@ -240,6 +246,31 @@ class AgentCore:
                 self.state.dialog.append(("Temi", payload["text"]))
         await hub.send_device("temi", msg)
         return msg["id"]
+
+    async def _goto(self, location: str) -> str | None:
+        """Temi를 저장 위치로 보내고 도착을 기다린다. 도착하면 None, 못 가면 그 이유를 돌려준다."""
+        st = self._require_state()
+        st.moving_to, st.moved, st.move_error = location, asyncio.Event(), None
+        await self._temi("temi.goto", {"location": location})
+        try:
+            await asyncio.wait_for(st.moved.wait(), settings.goto_timeout_s)
+        except TimeoutError:
+            st.move_error = "timeout"
+        finally:
+            st.moving_to = None
+        return st.move_error
+
+    def _on_arrived(self, location: str) -> None:
+        self.temi_location = location
+        st = self.state
+        if st is not None and st.moving_to is not None and st.moving_to.casefold() == location.casefold():
+            st.moved.set()
+
+    def _on_goto_failed(self, location: str, reason: str | None) -> None:
+        st = self.state
+        if st is not None and st.moving_to is not None and st.moving_to.casefold() == location.casefold():
+            st.move_error = reason or "goto_failed"
+            st.moved.set()
 
     async def _pi(self, type_: str, payload: dict[str, Any]) -> None:
         await hub.send_device("pi", make(type_, payload, session_id=self.state.session_id if self.state else None))

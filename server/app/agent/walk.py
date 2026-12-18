@@ -48,6 +48,8 @@ RETRY_SAY = {
     "early_start": "출발 신호를 듣고 걸어 주세요.",
     "interrupted": "다시 처음부터 해볼게요.",
 }
+MOVE_SAY = "측정하는 자리로 갈게요. 천천히 따라와 주세요."
+MOVE_FAILED_SAY = "측정하는 자리로 가지 못했어요. 선생님께 알릴게요."
 DUAL_LABEL = {Condition.ANIMALS: "동물 이름 말하며 걷기", Condition.COUNTDOWN: "숫자 거꾸로 세며 걷기"}
 CONDITION_LABEL = {Condition.SINGLE: "그냥 걷기", **DUAL_LABEL}
 TOD_LABEL = {"morning": "오전", "afternoon": "오후", "evening": "저녁"}
@@ -87,8 +89,37 @@ class WalkFlow(AgentCore):
         greeting = await self._line("greet", "어르신이 카드를 찍어 오늘 보행 검사를 시작한다. 인사하고 검사를 시작한다고 말한다.",
                                     f"{resident.name}님, 안녕하세요. 오늘도 걷기 검사를 해볼게요.")
         await self._temi("temi.say", {"text": greeting})
+        st = self._require_state()
+        # 이동은 길게는 분 단위다. 카드 인식(Pi 메시지 처리)을 붙잡으면 그동안 Pi의 안전 신호가 밀리므로 따로 돈다.
+        st.gate = asyncio.create_task(self._go_to_course())
+        st.gate.add_done_callback(_log_task_error)
+        return st.session_id
+
+    async def _go_to_course(self) -> None:
+        """Temi를 검사 자리(settings.walk_location)로 보내고, 도착하면 첫 걸기를 시작한다.
+
+        카메라가 구간을 보는 자리가 아니면 측정이 의미 없으므로, 못 가면 검사를 열지 않고 요양사에게 알린다.
+        Temi가 연결돼 있지 않거나 위치를 비워 두면 이동 없이 시작한다.
+        """
+        st = self._require_state()
+        location = settings.walk_location
+        if location and "temi" in hub.devices:
+            st.mode = "moving"
+            if self.temi_location is None or self.temi_location.casefold() != location.casefold():
+                await self._temi("temi.say", {"text": MOVE_SAY})
+            failure = await self._goto(location)
+            if failure is not None:
+                await self._observe(st.resident_id, ObservationSource.AGENT,
+                                    f"검사 자리({location})로 이동하지 못해 검사를 시작하지 않음({failure}).")
+                await self._temi("temi.say", {"text": MOVE_FAILED_SAY})
+                await self._create_request(
+                    st.resident_id, Role.STAFF, RequestKind.CHECK, Priority.NORMAL, "move_failed",
+                    f"{st.resident_name}님 걸기 검사를 시작하려 했지만 Temi가 검사 자리로 가지 못했습니다"
+                    f"({failure}). Temi 주변을 확인해 주세요.",
+                )
+                await self._finish(SessionStatus.ABORTED, f"move_failed: {failure}"[:200])
+                return
         await self._start_trial(WALK_PLAN[0], attempt=1)
-        return self._require_state().session_id
 
     async def _open_session(self, resident_id: int, *, synthetic: bool) -> Resident:
         """진행 중인 검사가 있으면 닫고 새 검사(세션)를 연다. 무엇을 할지는 부른 쪽이 정한다."""

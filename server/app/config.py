@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     game_card_window_s: float = 300.0
     ready_prompts: int = 2
     lead_in_s: float = 2.0
+    # 검사를 시작하면 Temi를 이 저장 위치로 보내고 도착한 뒤 첫 걸기를 시작한다. 비우면 이동하지 않는다.
+    walk_location: str = "보행_측정"
+    goto_timeout_s: float = 90.0
     # 배포 시 docker build 인자로 넣는다(scripts/deploy.sh). /api/health에서 어떤 커밋이 돌고 있는지 확인한다.
     git_commit: str = "unknown"
     # 비어 있으면 LLM을 부르지 않고 규칙 응답만 쓴다(app/llm.py).

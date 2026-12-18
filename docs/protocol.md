@@ -79,7 +79,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 - 재생이 끝나면 `temi.say_done`을 보낸다(내장 TTS의 완료 콜백과 같은 시점). 받기나 재생에 실패하면 `text`를 내장 TTS로 말하고 똑같이 `temi.say_done`을 보낸다.
 - 새로 등록한 어르신 이름 인사처럼 목록에 없는 문장은 `audio_url` 없이 온다. 파일은 `scripts/gen_temi_voice.py`로 만들고, 대사를 바꾸면 다시 실행해 커밋한다.
 
-`temi.goto`는 에이전트가 아직 보내지 않는다(보행 구간 시범 이동에서 쓸 예정). 트윈의 'Temi 이동'(`POST /api/twin/temi/goto`)으로 보낼 수 있다.
+`temi.goto`는 검사를 시작할 때 에이전트가 보낸다(검사 자리 `WALK_LOCATION`, 기본 `보행_측정`, 5장). 트윈의 'Temi 이동'(`POST /api/twin/temi/goto`)으로도 보낼 수 있다.
 
 ### Temi → 서버
 
@@ -199,6 +199,8 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 Pi            서버                        Temi
 rfid.scanned ─▶ 검사 시작
                ├─ temi.say (인사) ───────▶
+               ├─ temi.goto (보행_측정) ──▶  검사 자리로 이동
+               │                ◀── temi.arrived (못 가면 goto_failed·90초 초과 → 요양사 확인 요청, 검사 중단)
 ◀── trial.start (single)               측정 준비
                ├─ temi.show walk ────────▶
                ├─ temi.say (지시) ───────▶
@@ -222,6 +224,7 @@ trial.completed ─▶ 유효 판정
 - 속도는 Pi가 시작선·끝선 통과 시각으로 재므로, Temi와 Pi의 시계를 맞출 필요는 없다. 동기화는 "Pi가 준비되고 안내가 끝난 뒤에 출발"이라는 순서만 보장한다.
 - 이중과제는 말하기가 이미 진행 중일 때 출발해야 한다. 4m 구간은 3~4초라, 말을 꺼내는 동안 걸으면 비용이 작게 나온다.
 - Temi가 `temi.say_done`을 20초 안에 보내지 않으면 서버는 경고를 남기고 진행한다.
+- 검사 자리 이동: 카메라가 구간을 보는 자리에서만 측정한다. Temi가 연결돼 있지 않거나 `WALK_LOCATION`이 비어 있으면 이동 없이 시작한다. 이동을 기다리는 동안에도 Pi의 안전 신호는 바로 처리한다.
 - 대기 시간(`READY_TIMEOUT_S`, `LEAD_IN_S` 등)은 `.env`로 바꿀 수 있다.
 
 확인 후 판단(규칙):

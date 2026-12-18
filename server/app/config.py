@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Seoul"
     say_done_timeout_s: float = 20.0
     ready_timeout_s: float = 10.0
+    # 카드를 찍은 뒤 이 시간 안이면 Temi의 게임 버튼을 그 어르신의 게임으로 받는다
+    game_card_window_s: float = 300.0
     ready_prompts: int = 2
     lead_in_s: float = 2.0
     # 배포 시 docker build 인자로 넣는다(scripts/deploy.sh). /api/health에서 어떤 커밋이 돌고 있는지 확인한다.

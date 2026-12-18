@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
+from .models import GameType
+
 
 class Envelope(BaseModel):
     type: str
@@ -80,6 +82,13 @@ class GameCompleted(BaseModel):
         return self
 
 
+class GameRequest(BaseModel):
+    """Temi 화면의 게임 버튼. 누가 하는지는 바로 전에 찍은 카드로 정한다."""
+
+    game_type: GameType = GameType.WHACK
+    level: int = Field(default=1, ge=1, le=5)
+
+
 class SpeechHeard(BaseModel):
     text: str
 
@@ -110,6 +119,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     "trial.completed": TrialCompleted,
     "temi.say_done": SayDone,
     "game.completed": GameCompleted,
+    "game.request": GameRequest,
     "speech.heard": SpeechHeard,
     "safety.alert": SafetyAlert,
     "temi.arrived": Arrived,

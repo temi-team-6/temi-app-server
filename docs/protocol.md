@@ -91,6 +91,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `temi.goto_failed` | `{location, reason?}` | 이동이 중단됨(SDK 이동 상태 `abort`). `reason`에 SDK가 준 설명(장애물 등) |
 | `video_call.result` | `{staff_id, answered}` | 통화 연결 성공(`true`) 또는 무응답·거절(`false`) |
 | `game.completed` | `{game_id, rt_ms[], correct[]}` | Temi 터치 게임(스트룹, 그림카드)이 끝났을 때. 반응시간은 자극을 띄운 시각부터 터치까지 Temi가 잔다 |
+| `game.request` | `{game_type?, level?}` | Temi 화면의 게임 버튼을 눌렀을 때. `game_type` 기본 `whack`(두더지, Pi 버튼 패드), `level` 1~5(기본 1). **누구 게임인지는 바로 전에 찍은 RFID 카드로 정한다**: 검사 중이면 지금 걷기를 멈추고 같은 검사에서 게임으로 넘어가고, 검사가 끝났어도 카드를 찍은 지 5분(`GAME_CARD_WINDOW_S`) 안이면 그 어르신의 게임 검사를 새로 연다. 찍은 카드가 없거나 오래됐으면 Temi가 "먼저 카드를 찍어 주세요"라고 말하고 아무것도 시작하지 않는다. 게임 중·영상통화 중에는 무시한다. 이후 흐름은 서버 `temi.show {screen:"game"}` + (`whack`이면) Pi `game.start` → Pi `game.completed` → 저장 → 검사 종료 |
 
 ### 서버 → Pi
 

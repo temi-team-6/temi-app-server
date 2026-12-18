@@ -59,6 +59,7 @@ async def fresh_state(migrated_schema: None) -> AsyncIterator[None]:
     hub.heartbeats.clear()
     monitor.reset()
     agent.state = None
+    agent.last_card = None
     yield
     if agent.state is not None:
         for task in (agent.state.gate, agent.state.listener):

@@ -125,7 +125,8 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
   <div class="chips" aria-live="polite">
     <span class="chip" id="chipMonitor">상태판 연결 중</span>
     <span class="chip" id="chipTemi" data-mode="offline">Temi 끊김</span>
-    <span class="chip" id="chipPi" data-mode="offline">Pi 끊김</span>
+    <span class="chip" id="chipPi" data-mode="offline">Pi 프로그램 끊김</span>
+    <span class="chip" id="chipPiHost" data-mode="offline">Pi 기기 보고 없음</span>
     <span class="chip" id="chipApps">앱 0</span>
     <button type="button" id="voice" aria-pressed="false">Temi 음성 켜기</button>
     <button type="button" id="logout">로그아웃</button>
@@ -411,19 +412,32 @@ $("fall").onclick = () => act(() => api("/api/twin/pi/fall", { method: "POST" })
 $("gameDone").onclick = () => act(() => api("/api/twin/pi/game", { method: "POST" }));
 $("stop").onclick = () => act(() => api("/api/twin/stop", { method: "POST" }));
 
-function deviceChip(id, name, mode, beat) {
+function deviceChip(id, name, mode) {
   const el = $(id); el.dataset.mode = mode;
-  el.textContent = `${name} ${{ real: "실제", virtual: "가상", offline: "끊김" }[mode]}${beat ? ` · ${beat.ips.join(", ")}` : ""}`;
-  el.title = beat ? `${beat.hostname} · ${beat.ssid ?? "와이파이 없음"} · ${new Date(beat.at).toLocaleTimeString()} 보고` : "";
+  el.textContent = `${name} ${{ real: "실제", virtual: "가상", offline: "끊김" }[mode]}`;
 }
+
+// 기기 자체가 켜져 망에 붙어 있는지. 측정 프로그램 연결(deviceChip)과 따로, 1분마다 오는 heartbeat로 판단한다.
+const HEARTBEAT_STALE_MS = 150000;
+let lastBeats = {};
+function hostChip(id, name, beat) {
+  const el = $(id);
+  const online = !!beat && Date.now() - new Date(beat.at).getTime() < HEARTBEAT_STALE_MS;
+  el.dataset.mode = online ? "real" : "offline";
+  el.textContent = beat ? `${name} 기기 ${online ? "온라인" : "오프라인"} · ${beat.ips.join(", ")}` : `${name} 기기 보고 없음`;
+  el.title = beat ? `${beat.hostname} · ${beat.ssid ?? "와이파이 없음"} · 마지막 보고 ${new Date(beat.at).toLocaleTimeString()}` : "";
+}
+setInterval(() => hostChip("chipPiHost", "Pi", lastBeats.pi), 30000);
 
 function slot(name) { return SLOTS[name] || SLOTS["보행_측정"]; }
 
 function render(msg) {
   const { agent, devices, world } = msg;
   if (devices) {
-    deviceChip("chipTemi", "Temi", devices.temi, devices.heartbeats?.temi);
-    deviceChip("chipPi", "Pi", devices.pi, devices.heartbeats?.pi);
+    deviceChip("chipTemi", "Temi", devices.temi);
+    deviceChip("chipPi", "Pi 프로그램", devices.pi);
+    lastBeats = devices.heartbeats || {};
+    hostChip("chipPiHost", "Pi", lastBeats.pi);
     $("chipApps").textContent = `앱 ${devices.apps}`;
     document.querySelectorAll("[data-device]").forEach((b) => { b.setAttribute("aria-pressed", String(devices[b.dataset.device] === "virtual")); });
   }

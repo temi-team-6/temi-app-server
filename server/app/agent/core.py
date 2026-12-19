@@ -42,7 +42,8 @@ from .ai import SYSTEM, Context, Decision, accept, build_prompt
 log = logging.getLogger(__name__)
 
 # Pi 마이크는 Temi 위에 있어 Temi가 한 말도 받아 적는다. 받아 적기는 업로드·인식 때문에 말이 끝난 뒤에 도착하므로,
-# 시각이 아니라 글자로 거른다: 최근 Temi 문장과 거의 같으면 참가자 발화가 아니다.
+# 시각이 아니라 글자로 거른다: Temi가 아직 말하고 있거나(대기열 포함) 말을 끝낸 지 ECHO_WINDOW_S 안 된 문장과
+# 거의 같으면 참가자 발화가 아니다. 창은 보낸 시각이 아니라 Temi가 말을 끝낸 시각(temi.say_done)부터 센다.
 ECHO_WINDOW_S = 15.0
 ECHO_SIMILARITY = 0.6
 
@@ -86,6 +87,11 @@ class AgentCore:
     def __init__(self) -> None:
         self.state: SessionState | None = None
         self._temi_lines: deque[tuple[float, str]] = deque(maxlen=20)
+        # Temi에게 보냈지만 아직 말을 끝내지 않은 문장(temi.say id → 보낸 시각, 문장). Temi는 차례로 말해서
+        # 앞 문장이 길면 뒤 문장은 늦게 나온다.
+        self._speaking: dict[str, tuple[float, str]] = {}
+        self._quiet: asyncio.Event | None = None
+        self._clock = time.monotonic
         # trial_id → 서버가 그 걷기의 녹음을 받아 적고 채점을 마쳤음(api.upload_trial_speech가 알린다)
         self._speech_done: dict[int, asyncio.Event] = {}
         # 마지막으로 카드를 찍은 어르신과 그 시각(time.monotonic). Temi의 게임 버튼이 누구 게임인지 정한다.
@@ -100,16 +106,45 @@ class AgentCore:
         heard_letters = _letters(heard)
         if len(heard_letters) < 2:
             return False
-        since = time.monotonic() - ECHO_WINDOW_S
-        for said_at, line in self._temi_lines:
+        self._forget_stale_speech()
+        since = self._clock() - ECHO_WINDOW_S
+        recent = [line for said_at, line in self._temi_lines if said_at >= since]
+        for line in recent + [line for _, line in self._speaking.values()]:
             said = _letters(line)
-            if said_at < since or not said:
+            if not said:
                 continue
             if len(heard_letters) >= 4 and heard_letters in said:
                 return True
             if SequenceMatcher(None, heard_letters, said).ratio() >= ECHO_SIMILARITY:
                 return True
         return False
+
+    def _temi_finished(self, say_id: str | None) -> None:
+        """temi.say_done: 그 문장은 지금 막 끝났으니 에코 창을 지금부터 센다."""
+        line = self._speaking.pop(say_id, None) if say_id is not None else None
+        if line is not None:
+            self._temi_lines.append((self._clock(), line[1]))
+        self._forget_stale_speech()
+
+    def _forget_stale_speech(self) -> None:
+        """say_done이 오지 않은 문장은 say_done_timeout_s가 지나면 끝난 것으로 본다."""
+        oldest = self._clock() - settings.say_done_timeout_s
+        for say_id in [i for i, (sent_at, _) in self._speaking.items() if sent_at < oldest]:
+            del self._speaking[say_id]
+        if not self._speaking and self._quiet is not None:
+            self._quiet.set()
+
+    async def _until_temi_quiet(self) -> None:
+        """Temi가 보낸 말을 모두 끝낼 때까지 기다린다(대기열에 밀린 AI 대답 포함)."""
+        self._forget_stale_speech()
+        if not self._speaking:
+            return
+        self._quiet = asyncio.Event()
+        try:
+            await asyncio.wait_for(self._quiet.wait(), settings.say_done_timeout_s)
+        except TimeoutError:
+            log.warning("temi still speaking after %ss, continuing", settings.say_done_timeout_s)
+            self._speaking.clear()
 
     def _cancel_gate(self) -> None:
         st = self.state
@@ -241,10 +276,13 @@ class AgentCore:
     async def _temi(self, type_: str, payload: dict[str, Any]) -> str:
         msg = make(type_, with_audio(type_, payload), session_id=self.state.session_id if self.state else None)
         if type_ in ("temi.say", "temi.ask"):
-            self._temi_lines.append((time.monotonic(), payload["text"]))
+            self._temi_lines.append((self._clock(), payload["text"]))
             if self.state is not None:
                 self.state.dialog.append(("Temi", payload["text"]))
-        await hub.send_device("temi", msg)
+        if type_ == "temi.say":  # 보내기 전에 넣는다: say_done이 send_device보다 먼저 처리될 수 있다
+            self._speaking[msg["id"]] = (self._clock(), payload["text"])
+        if not await hub.send_device("temi", msg):
+            self._speaking.pop(msg["id"], None)
         return msg["id"]
 
     async def _goto(self, location: str) -> str | None:

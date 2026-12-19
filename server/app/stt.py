@@ -161,7 +161,9 @@ ANIMALS = sorted(
 )
 DIGIT = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
 COUNTDOWN_START = 100
-COUNTDOWN_STEP = 3
+# 숫자 세기는 근거 논문(Montero-Odasso 2017)처럼 100부터 1씩 거꾸로 센다. 받아 적기가 숫자 하나를 놓치면
+# 2씩 줄어든 것처럼 보이므로 2까지는 맞음으로 본다(멀리서 작게 말한 숫자를 자주 놓쳤다).
+COUNTDOWN_MAX_STEP = 2
 
 
 def korean_number(word: str) -> int | None:
@@ -206,15 +208,14 @@ def animals(text: str) -> list[str]:
 
 def score(condition: Condition, text: str) -> tuple[int, int | None]:
     """(단어 수, 오류 수). 동물은 서로 다른 동물 수(반복은 한 번), 오류 수는 없다.
-    숫자 세기는 말한 숫자 개수와 오류 수. 연속 빼기 검사의 보통 채점처럼 각 숫자를 바로 앞에 말한 숫자에서
-    3을 뺀 값과 비교한다(앞에서 틀렸어도 거기서 3을 바르게 빼면 맞음). 참가자는 "말하기를 시작하세요"에 세기 시작하고
-    녹음은 출발 신호부터라 중간 숫자로 시작한다. 그래서 첫 숫자는 100에서 3씩 뺀 숫자
-    (100, 97, …, 91, …)면 맞음으로 본다."""
+    숫자 세기는 말한 숫자 개수와 오류 수. 각 숫자를 바로 앞에 말한 숫자와 비교해 1~COUNTDOWN_MAX_STEP 작으면
+    맞음, 같거나 커지거나 그보다 많이 건너뛰면 오류다(앞에서 틀렸어도 거기서 바르게 이어 세면 맞음). 첫 숫자는
+    채점하지 않는다: 참가자는 "말하기를 시작하세요"에 세기 시작하고 녹음은 출발 신호부터라 세기 도중의 숫자로 시작한다.
+    오류 수는 기록으로만 쓰고 판정에는 쓰지 않는다(근거 논문도 이중과제 비용만 썼다)."""
     if condition == Condition.ANIMALS:
         return len(set(animals(text))), None
     said = numbers(text)
     if not said:
         return 0, 0
-    errors = int((COUNTDOWN_START - said[0]) % COUNTDOWN_STEP != 0)
-    errors += sum(1 for prev, cur in zip(said, said[1:], strict=False) if cur != prev - COUNTDOWN_STEP)
+    errors = sum(1 for prev, cur in zip(said, said[1:], strict=False) if not 1 <= prev - cur <= COUNTDOWN_MAX_STEP)
     return len(said), errors

@@ -295,11 +295,7 @@ async def upload_trial_speech(trial_id: int, request: Request, device: str = Dep
         raise HTTPException(status.HTTP_404_NOT_FOUND, "trial not found")
     if trial.condition == Condition.SINGLE:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "single walk has no speech task")
-    audio = await _read_audio(request)
-    cue_s = agent.go_cue_s.pop(trial_id, None)
-    if cue_s is not None:
-        audio = stt.skip_start(audio, cue_s)
-    text, model = await _transcribe(audio, request, trial.condition)
+    text, model = await _transcribe(await _read_audio(request), request, trial.condition)
     words, errors = stt.score(trial.condition, text)
     trial.transcript, trial.word_count, trial.error_count = text, words, errors
     trial.raw = {**(trial.raw or {}), "stt_model": model}

@@ -1,7 +1,5 @@
 import asyncio
-import io
 import json
-import wave
 from collections.abc import Callable
 
 import httpx
@@ -11,6 +9,7 @@ from sqlalchemy import select
 
 from app import stt
 from app.agent import agent
+from app.agent.walk import SPEECH_WAIT_SAY
 from app.config import settings
 from app.db import SessionLocal
 from app.models import Condition, SessionStatus, TestSession, Trial, TrialStatus
@@ -46,27 +45,6 @@ def test_countdown_counts_numbers_and_serial_errors() -> None:
     assert stt.score(Condition.COUNTDOWN, "음 잘 모르겠어요") == (0, 0)
 
 
-def wav_of(seconds: float, rate: int = 16000) -> bytes:
-    out = io.BytesIO()
-    with wave.open(out, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(bytes(int(seconds * rate) * 2))
-    return out.getvalue()
-
-
-def seconds_of(audio: bytes) -> float:
-    with wave.open(io.BytesIO(audio)) as w:
-        return w.getnframes() / w.getframerate()
-
-
-def test_skip_start_cuts_the_head_of_a_wav_and_leaves_other_audio_alone() -> None:
-    assert seconds_of(stt.skip_start(wav_of(4.0), 1.5)) == pytest.approx(2.5)
-    assert seconds_of(stt.skip_start(wav_of(1.0), 3.0)) == 0
-    assert stt.skip_start(b"not a wav", 1.0) == b"not a wav"
-
-
 def test_audio_mime() -> None:
     assert stt.audio_mime("audio/x-wav") == "audio/wav"
     assert stt.audio_mime("audio/mp4") == "audio/m4a"
@@ -84,9 +62,17 @@ def gemini_reply(text: str) -> httpx.Response:
     )
 
 
+def task_reply(text: str) -> httpx.Response:
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+
+def is_task_model(request: httpx.Request) -> bool:
+    return request.url.path.endswith(":generateContent")
+
+
 @pytest.fixture
-def gemini(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx.Request], httpx.Response]], list[dict]]:
-    """Gemini 대신 handler가 답하게 한다. 보낸 요청 본문 목록을 돌려준다."""
+def gemini(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx.Request], httpx.Response]], list[tuple[str, dict]]]:
+    """Gemini 대신 handler가 답하게 한다. 보낸 (경로, 요청 본문) 목록을 돌려준다."""
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")
     real_client = httpx.AsyncClient
 
@@ -95,42 +81,58 @@ def gemini(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx.Request
 
     monkeypatch.setattr(stt.asyncio, "sleep", no_sleep)
 
-    def install(handler: Callable[[httpx.Request], httpx.Response]) -> list[dict]:
-        bodies: list[dict] = []
+    def install(handler: Callable[[httpx.Request], httpx.Response]) -> list[tuple[str, dict]]:
+        sent: list[tuple[str, dict]] = []
 
         def record(request: httpx.Request) -> httpx.Response:
-            bodies.append(json.loads(request.content))
+            sent.append((request.url.path, json.loads(request.content)))
             return handler(request)
 
         monkeypatch.setattr(
             stt.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(record), **kw)
         )
-        return bodies
+        return sent
 
     return install
 
 
-async def test_transcribe_uses_the_transcription_model_in_korean(gemini: Callable[..., list[dict]]) -> None:
-    bodies = gemini(lambda _: gemini_reply("100, 97, 94"))
+async def test_dual_task_speech_goes_to_the_task_model_with_the_rule(gemini: Callable[..., list]) -> None:
+    sent = gemini(lambda r: task_reply("91, 88, 84, 81") if is_task_model(r) else gemini_reply("x"))
 
     text, model = await stt.transcribe(b"RIFF", "audio/wav", Condition.COUNTDOWN)
 
-    assert (text, model) == ("100, 97, 94", settings.gemini_stt_model)
-    body = bodies[0]
-    assert body["model"] == settings.gemini_stt_model
-    assert body["input"][0]["type"] == "audio" and body["input"][0]["mime_type"] == "audio/wav"
+    assert (text, model) == ("91, 88, 84, 81", settings.gemini_task_model)
+    (path, body), = sent
+    assert path.endswith(f"/{settings.gemini_task_model}:generateContent")
+    prompt, audio = body["contents"][0]["parts"]
+    assert "고치지 마세요" in prompt["text"] and "숫자를 거꾸로" in prompt["text"]
+    assert audio["inlineData"]["mimeType"] == "audio/wav"
+
+
+async def test_a_failing_task_model_falls_back_to_the_transcription_model(gemini: Callable[..., list]) -> None:
+    sent = gemini(lambda r: httpx.Response(500, text="boom") if is_task_model(r) else gemini_reply("사자 호랑이"))
+
+    text, model = await stt.transcribe(b"RIFF", "audio/wav", Condition.ANIMALS)
+
+    assert (text, model) == ("사자 호랑이", settings.gemini_stt_model)
+    (_, fallback) = sent[1]
+    assert fallback["model"] == settings.gemini_stt_model
+    assert "호랑이" in fallback["generation_config"]["transcription_config"]["custom_vocabulary"]
+
+
+async def test_short_speech_uses_the_transcription_model_in_korean(gemini: Callable[..., list]) -> None:
+    sent = gemini(lambda _: gemini_reply("다리가 아파요"))
+
+    text, model = await stt.transcribe(b"RIFF", "audio/wav")
+
+    assert (text, model) == ("다리가 아파요", settings.gemini_stt_model)
+    (path, body), = sent
+    assert not path.endswith(":generateContent")
+    assert body["input"][0]["mime_type"] == "audio/wav"
     assert body["generation_config"]["transcription_config"] == {"language_codes": ["ko-KR"]}
 
 
-async def test_animal_task_passes_animal_names_as_vocabulary(gemini: Callable[..., list[dict]]) -> None:
-    bodies = gemini(lambda _: gemini_reply("사자 호랑이"))
-
-    await stt.transcribe(b"RIFF", "audio/wav", Condition.ANIMALS)
-
-    assert "호랑이" in bodies[0]["generation_config"]["transcription_config"]["custom_vocabulary"]
-
-
-async def test_transcribe_waits_out_rate_limit(gemini: Callable[..., list[dict]]) -> None:
+async def test_transcribe_waits_out_rate_limit(gemini: Callable[..., list]) -> None:
     replies = [httpx.Response(429, text='{"error": {"details": [{"retryDelay": "3s"}]}}'), gemini_reply("사자")]
     bodies = gemini(lambda _: replies.pop(0))
 
@@ -140,7 +142,7 @@ async def test_transcribe_waits_out_rate_limit(gemini: Callable[..., list[dict]]
 
 
 async def test_transcribe_gives_up_when_limit_outlasts_timeout(
-    gemini: Callable[..., list[dict]], monkeypatch: pytest.MonkeyPatch
+    gemini: Callable[..., list], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "stt_timeout_s", 5.0)
     gemini(lambda _: httpx.Response(429, text='{"retryDelay": "60s"}'))
@@ -204,29 +206,20 @@ async def test_walk_waits_for_server_transcript_and_saves_it(
     assert all(t.status == TrialStatus.VALID for t in trials)
 
 
-async def test_dual_task_recording_is_cut_where_temi_finished_saying_go(
-    devices: FakeDevices, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+async def test_temi_asks_to_wait_while_the_transcript_is_slow(
+    devices: FakeDevices, client: AsyncClient, fake_transcribe: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
-    heard: list[float] = []
-
-    async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
-        heard.append(seconds_of(audio))
-        return "사자, 호랑이, 뱀", "fake-model"
-
-    monkeypatch.setattr(stt, "transcribe", transcribe)
+    monkeypatch.setattr(settings, "stt_wait_say_s", 0.01)
+    fake_transcribe += ["사자, 호랑이, 뱀"]
     devices.walk = NO_COUNT_WALK
     await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
     trial_id = await trial_of(devices, "animals")
-    await devices.pi.wait_for("trial.go", lambda m: m["payload"]["trial_id"] == trial_id)
-    await devices.drain()
-    assert trial_id in agent.go_cue_s
-    agent.go_cue_s[trial_id] = 1.5  # 실제 Temi에서는 "출발하세요"가 끝나기까지 약 2.8초
 
-    res = await client.post(f"/api/trials/{trial_id}/speech", content=wav_of(6.0), headers=PI)
+    await devices.temi.wait_for("temi.say", lambda m: m["payload"]["text"] == SPEECH_WAIT_SAY)
+    res = await client.post(f"/api/trials/{trial_id}/speech", content=b"RIFF", headers=PI)
 
     assert res.status_code == 200, res.text
-    assert heard == [pytest.approx(4.5)] and trial_id not in agent.go_cue_s
+    await trial_of(devices, "countdown")  # 받아 적기가 끝나자 다음 걷기로 넘어간다
 
 
 async def test_too_few_words_heard_retries_the_walk(

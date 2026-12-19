@@ -34,10 +34,17 @@ class Settings(BaseSettings):
     agent_ai_timeout_s: float = 6.0
     # 음성 받아 적기(app/stt.py). 비어 있으면 받아 적지 않고 Pi가 보낸 word_count만 쓴다.
     gemini_api_key: str = ""
+    # 짧은 말(질문·통증 호소)과, 이중과제 받아 적기가 실패했을 때의 예비. 빠르다.
     gemini_stt_model: str = "gemini-transcribe-1"
     stt_timeout_s: float = 30.0
+    # 이중과제 걷기 녹음. 참가자가 마이크를 등지고 멀어지며 말해 소리가 작고 울리는데, 받아 적기 전용 모델은
+    # 그 말을 버리거나 지어냈고 이 모델은 받아 적었다(실제 검사 168~173). 대신 3~30초 걸린다.
+    gemini_task_model: str = "gemini-flash-latest"
+    task_stt_timeout_s: float = 40.0
     # 이중과제 trial.completed에 word_count가 없으면 녹음 업로드·받아 적기를 이만큼 기다린 뒤 판정한다.
-    stt_wait_s: float = 20.0
+    stt_wait_s: float = 60.0
+    # 그동안 이만큼 지나도 결과가 없으면 Temi가 잠시 기다려 달라고 말한다.
+    stt_wait_say_s: float = 4.0
     # 트윈의 가상 기기·시나리오 제어(/api/twin). 상태판 보기(/ws/monitor)는 꺼도 된다. 시연 당일에는 끈다.
     twin_enabled: bool = False
 

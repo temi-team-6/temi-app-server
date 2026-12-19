@@ -24,7 +24,7 @@ from ..models import (
     Trial,
     TrialStatus,
 )
-from ..protocol import TrialCompleted
+from ..protocol import TrialCompleted, make
 from ..queries import resident_sessions
 from .core import AgentCore, SessionState, _log_task_error
 
@@ -134,6 +134,9 @@ class WalkFlow(AgentCore):
             db.add(session)
             await db.commit()
             self.state = SessionState(session.id, resident.id, resident.name)
+        # 요양사 앱에 "○○님이 검사를 시작했어요" 알림을 띄우게 한다. 보호자에게는 보내지 않는다(끝난 결과만 받는다).
+        await hub.send_apps(make("session.started", {"resident_id": resident.id, "session_id": session.id}),
+                            role=Role.STAFF)
         return resident
 
     async def _on_rfid(self, tag: str) -> None:

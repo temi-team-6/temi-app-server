@@ -153,3 +153,18 @@ async def test_guardian_decline_answer_asks_staff_for_consult(devices: FakeDevic
 
     consult = await staff.wait_for("request.created", lambda m: m["payload"]["topic"] == "consult")
     assert consult["payload"]["kind"] == "check"
+
+
+async def test_session_start_is_announced_to_staff_only(devices: FakeDevices) -> None:
+    staff = connect_app(await get_user("staff1"))
+    guardian_b = connect_app(await get_user("guardian_b"))
+    devices.walk = GOOD_WALK
+
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-B-0002"})
+    started = await staff.wait_for("session.started")
+    await devices.temi.wait_for("temi.show", is_idle)
+
+    async with SessionLocal() as db:
+        session = await db.scalar(select(TestSession).order_by(TestSession.id.desc()))
+    assert session is not None and started["payload"] == {"resident_id": session.resident_id, "session_id": session.id}
+    assert guardian_b.of_type("session.started") == []

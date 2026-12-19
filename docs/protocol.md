@@ -164,6 +164,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `request.created` | 요청 객체 | 에이전트가 새 질문·확인 요청·알림을 만들었다. 보호자 요청은 해당 보호자에게만, 요양사 요청은 요양사 전체에게 간다 |
 | `request.updated` | 요청 객체 | 누군가 답했다. 보내는 대상은 `request.created`와 같다 |
 | `observation.created` | `{resident_id, observation_id}` | 관찰 기록이 추가됐다(요양사 메모, 보호자 답변, 에이전트 기록) |
+| `session.started` | `{resident_id, session_id}` | 검사(걷기 또는 게임만 하는 세션)가 시작됐다. **요양사 연결에만** 간다 |
 | `session.ended` | `{resident_id, session_id, status, end_reason}` | 검사가 끝났다. `status`: `completed`, `aborted` |
 
 `observation.created`와 `session.ended`는 그 어르신을 볼 수 있는 연결(요양사 전체, 연결된 보호자)에만 간다. id만 담기므로, 앱은 이벤트를 받으면 REST로 다시 조회한다.

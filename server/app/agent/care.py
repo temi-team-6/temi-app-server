@@ -19,6 +19,7 @@ from ..models import (
     ObservationSource,
     Priority,
     RequestKind,
+    Resident,
     Role,
     SessionStatus,
     User,
@@ -31,7 +32,7 @@ from ..protocol import (
     VideoCallResult,
 )
 from .core import SessionState, _log_task_error
-from .walk import RETRY_SAY, WALK_PLAN, WalkFlow
+from .walk import RETRY_SAY, UNKNOWN_CARD_SAY, WALK_PLAN, WalkFlow
 
 log = logging.getLogger(__name__)
 
@@ -278,7 +279,7 @@ class CareFlow(WalkFlow):
             await self._call_next()
 
     async def _on_game_request(self, m: GameRequest) -> None:
-        """Temi 화면의 게임 버튼. 누구 게임인지는 바로 전에 찍은 카드로 정한다.
+        """Temi 화면의 게임 버튼. 누구 게임인지는 화면에서 고른 어르신(tag), 없으면 바로 전에 찍은 카드로 정한다.
 
         - 검사가 진행 중이면(카드를 찍자마자 누른 경우 포함) 지금 걷기를 멈추고 같은 검사에서 게임으로 넘어간다.
         - 검사가 끝났어도 카드를 찍은 지 settings.game_card_window_s 안이면 그 어르신의 게임 검사를 새로 연다.
@@ -293,6 +294,13 @@ class CareFlow(WalkFlow):
             await self._abort_trial("switched_to_game")
             st.paused = None
         else:
+            if m.tag is not None:
+                async with SessionLocal() as db:
+                    picked = await db.scalar(select(Resident).where(Resident.rfid_tag == m.tag))
+                if picked is None:
+                    await self._temi("temi.say", {"text": UNKNOWN_CARD_SAY})
+                    return
+                self.last_card = (picked.id, time.monotonic())
             card = self.last_card
             if card is None or time.monotonic() - card[1] > settings.game_card_window_s:
                 await self._temi("temi.say", {"text": NO_CARD_SAY})

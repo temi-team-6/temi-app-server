@@ -44,7 +44,8 @@ def test_countdown_counts_numbers_and_serial_errors() -> None:
 
 def test_audio_mime() -> None:
     assert stt.audio_mime("audio/x-wav") == "audio/wav"
-    assert stt.audio_mime("audio/m4a") == "audio/mp4"
+    assert stt.audio_mime("audio/mp4") == "audio/m4a"
+    assert stt.audio_mime("audio/m4a") == "audio/m4a"
     assert stt.audio_mime("audio/mpeg; charset=binary") == "audio/mpeg"
     assert stt.audio_mime("application/octet-stream") == "audio/wav"
 
@@ -53,68 +54,68 @@ def test_audio_mime() -> None:
 
 
 def gemini_reply(text: str) -> httpx.Response:
-    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
+    return httpx.Response(
+        200, json={"status": "completed", "steps": [{"type": "model_output", "content": [{"type": "text", "text": text}]}]}
+    )
 
 
 @pytest.fixture
-def gemini(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx.Request], httpx.Response]], list[str]]:
-    """Gemini 대신 handler가 답하게 한다. 부른 모델 이름 목록을 돌려준다."""
+def gemini(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[httpx.Request], httpx.Response]], list[dict]]:
+    """Gemini 대신 handler가 답하게 한다. 보낸 요청 본문 목록을 돌려준다."""
     monkeypatch.setattr(settings, "gemini_api_key", "test-key")
     real_client = httpx.AsyncClient
-    sleeps: list[float] = []
 
     async def no_sleep(seconds: float) -> None:
-        sleeps.append(seconds)
+        return None
 
     monkeypatch.setattr(stt.asyncio, "sleep", no_sleep)
 
-    def install(handler: Callable[[httpx.Request], httpx.Response]) -> list[str]:
-        models: list[str] = []
+    def install(handler: Callable[[httpx.Request], httpx.Response]) -> list[dict]:
+        bodies: list[dict] = []
 
         def record(request: httpx.Request) -> httpx.Response:
-            models.append(request.url.path.rsplit("/", 1)[1].split(":")[0])
+            bodies.append(json.loads(request.content))
             return handler(request)
 
         monkeypatch.setattr(
             stt.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(record), **kw)
         )
-        return models
+        return bodies
 
     return install
 
 
-async def test_transcribe_sends_rule_and_audio(gemini: Callable[..., list[str]]) -> None:
-    bodies: list[dict] = []
+async def test_transcribe_uses_the_transcription_model_in_korean(gemini: Callable[..., list[dict]]) -> None:
+    bodies = gemini(lambda _: gemini_reply("100, 97, 94"))
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        bodies.append(json.loads(request.content))
-        return gemini_reply("100, 97, 94")
-
-    models = gemini(handler)
     text, model = await stt.transcribe(b"RIFF", "audio/wav", Condition.COUNTDOWN)
 
-    assert (text, model) == ("100, 97, 94", settings.gemini_stt_model) and models == [model]
-    prompt, audio = bodies[0]["contents"][0]["parts"]
-    assert "고치지 마세요" in prompt["text"] and "숫자를 거꾸로" in prompt["text"]
-    assert audio["inlineData"]["mimeType"] == "audio/wav"
+    assert (text, model) == ("100, 97, 94", settings.gemini_stt_model)
+    body = bodies[0]
+    assert body["model"] == settings.gemini_stt_model
+    assert body["input"][0]["type"] == "audio" and body["input"][0]["mime_type"] == "audio/wav"
+    assert body["generation_config"]["transcription_config"] == {"language_codes": ["ko-KR"]}
 
 
-async def test_transcribe_waits_out_rate_limit_and_falls_back_on_404(gemini: Callable[..., list[str]]) -> None:
-    replies = [
-        httpx.Response(404, json={}),
-        httpx.Response(429, text='{"error": {"details": [{"retryDelay": "3s"}]}}'),
-        gemini_reply("사자"),
-    ]
-    models = gemini(lambda _: replies.pop(0))
+async def test_animal_task_passes_animal_names_as_vocabulary(gemini: Callable[..., list[dict]]) -> None:
+    bodies = gemini(lambda _: gemini_reply("사자 호랑이"))
 
-    text, model = await stt.transcribe(b"x", "audio/wav")
+    await stt.transcribe(b"RIFF", "audio/wav", Condition.ANIMALS)
 
-    assert text == "사자" and model == stt.FALLBACK_MODEL
-    assert models == [settings.gemini_stt_model, stt.FALLBACK_MODEL, stt.FALLBACK_MODEL]
+    assert "호랑이" in bodies[0]["generation_config"]["transcription_config"]["custom_vocabulary"]
+
+
+async def test_transcribe_waits_out_rate_limit(gemini: Callable[..., list[dict]]) -> None:
+    replies = [httpx.Response(429, text='{"error": {"details": [{"retryDelay": "3s"}]}}'), gemini_reply("사자")]
+    bodies = gemini(lambda _: replies.pop(0))
+
+    text, _ = await stt.transcribe(b"x", "audio/wav")
+
+    assert text == "사자" and len(bodies) == 2
 
 
 async def test_transcribe_gives_up_when_limit_outlasts_timeout(
-    gemini: Callable[..., list[str]], monkeypatch: pytest.MonkeyPatch
+    gemini: Callable[..., list[dict]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "stt_timeout_s", 5.0)
     gemini(lambda _: httpx.Response(429, text='{"retryDelay": "60s"}'))

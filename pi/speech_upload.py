@@ -37,7 +37,7 @@ log = logging.getLogger("speech_upload")
 DEFAULT_DEVICE = os.environ.get("MIC_DEVICE", "")
 RATE = 16000
 MAX_SECONDS = 40  # trial.go 뒤 15초 안에 끝나야 하므로 넉넉히. 안 멈춰도 이 뒤엔 저절로 끝난다
-TAIL_SECONDS = 1.0  # 끝선을 넘은 뒤 마지막 말이 잘리지 않게 조금 더 녹음
+TAIL_SECONDS = 3.0  # 끝선을 넘은 뒤에도 하던 말을 마저 하므로(1초면 끝 단어들이 잘림) 조금 더 녹음
 
 
 def find_respeaker() -> str:

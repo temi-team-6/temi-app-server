@@ -1,4 +1,4 @@
-"""Temi 화면의 게임 버튼(game.request). 누구 게임인지는 바로 전에 찍은 카드로 정한다."""
+"""Temi 화면의 게임 버튼(game.request). 누구 게임인지는 화면에서 고른 어르신(tag)이나 바로 전에 찍은 카드로 정한다."""
 
 import time
 
@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.agent import agent
 from app.config import settings
 from app.db import SessionLocal
-from app.models import AgentRequest, GameResult, GameStatus, SessionStatus, Trial, TrialStatus
+from app.models import AgentRequest, GameResult, GameStatus, Resident, SessionStatus, Trial, TrialStatus
 
 from .fakes import FakeDevices
 from .test_care_flow import current_session, start_first_walk
@@ -74,6 +74,25 @@ async def test_after_the_walk_ended_a_recent_card_opens_a_game_session(devices: 
     await devices.send("pi", "game.completed", {"game_id": start["payload"]["game_id"], **WHACK_RESULT})
     await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
     assert (await current_session()).status == SessionStatus.COMPLETED
+
+
+async def test_a_resident_picked_on_the_temi_screen_opens_a_game_session_without_a_card(devices: FakeDevices) -> None:
+    await devices.send("temi", "game.request", {"game_type": "stroop", "tag": "RFID-B-0002"})
+
+    show = await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "game")
+    assert show["payload"]["game_type"] == "stroop" and show["payload"]["game_id"] > 0
+    session = await current_session()
+    async with SessionLocal() as db:
+        picked = await db.scalar(select(Resident).where(Resident.rfid_tag == "RFID-B-0002"))
+    assert picked is not None and session.resident_id == picked.id
+    assert devices.pi.of_type("game.start") == []  # 스트룹은 Temi 화면에서 한다
+
+
+async def test_an_unknown_picked_card_starts_nothing(devices: FakeDevices) -> None:
+    await devices.send("temi", "game.request", {"game_type": "whack", "tag": "RFID-X-9999"})
+
+    assert "등록되지 않은" in devices.temi.of_type("temi.say")[-1]["payload"]["text"]
+    assert agent.state is None and devices.pi.of_type("game.start") == []
 
 
 async def test_an_old_card_is_not_enough(devices: FakeDevices) -> None:

@@ -38,6 +38,7 @@ INSTRUCTION = {
     Condition.ANIMALS: "이번에는 걸으면서 생각나는 동물 이름을 계속 소리 내어 말해 주세요.",
     Condition.COUNTDOWN: "이번에는 걸으면서 100부터 3씩 거꾸로 세어 주세요.",
 }
+UNKNOWN_CARD_SAY = "등록되지 않은 카드예요. 선생님께 확인해 주세요."
 RETRY_SAY = {
     "stopped": "중간에 멈추셨네요. 끝선까지 멈추지 말고 걸어 주세요.",
     "out_of_frame": "제가 잘 보지 못했어요. 표시된 선 안쪽으로 걸어 주세요.",
@@ -143,7 +144,7 @@ class WalkFlow(AgentCore):
         async with SessionLocal() as db:
             resident = await db.scalar(select(Resident).where(Resident.rfid_tag == tag))
         if resident is None:
-            await self._temi("temi.say", {"text": "등록되지 않은 카드예요. 선생님께 확인해 주세요."})
+            await self._temi("temi.say", {"text": UNKNOWN_CARD_SAY})
             return
         self.last_card = (resident.id, time.monotonic())
         await self.start_session(resident.id, synthetic=getattr(hub.devices.get("pi"), "virtual", False))

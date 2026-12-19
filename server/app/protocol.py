@@ -88,10 +88,11 @@ class GameFailed(BaseModel):
 
 
 class GameRequest(BaseModel):
-    """Temi 화면의 게임 버튼. 누가 하는지는 바로 전에 찍은 카드로 정한다."""
+    """Temi 화면의 게임 버튼. 누가 하는지는 화면에서 고른 어르신의 카드 번호(tag)로, 없으면 바로 전에 찍은 카드로 정한다."""
 
     game_type: GameType = GameType.WHACK
     level: int = Field(default=1, ge=1, le=5)
+    tag: str | None = Field(default=None, description="Temi 화면에서 고른 어르신의 RFID 카드 번호")
 
 
 class SpeechHeard(BaseModel):

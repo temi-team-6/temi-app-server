@@ -174,12 +174,14 @@ def animals(text: str) -> list[str]:
 def score(condition: Condition, text: str) -> tuple[int, int | None]:
     """(단어 수, 오류 수). 동물은 서로 다른 동물 수(반복은 한 번), 오류 수는 없다.
     숫자 세기는 말한 숫자 개수와 오류 수. 연속 빼기 검사의 보통 채점처럼 각 숫자를 바로 앞에 말한 숫자에서
-    3을 뺀 값과 비교한다(앞에서 틀렸어도 거기서 3을 바르게 빼면 맞음). 첫 숫자는 100이나 97이면 맞음."""
+    3을 뺀 값과 비교한다(앞에서 틀렸어도 거기서 3을 바르게 빼면 맞음). 참가자는 "말하기를 시작하세요"에 세기 시작하고
+    녹음은 Temi가 "출발하세요"를 끝낸 곳부터라 중간 숫자로 시작한다. 그래서 첫 숫자는 100에서 3씩 뺀 숫자
+    (100, 97, …, 91, …)면 맞음으로 본다."""
     if condition == Condition.ANIMALS:
         return len(set(animals(text))), None
     said = numbers(text)
     if not said:
         return 0, 0
-    errors = int(said[0] not in (COUNTDOWN_START, COUNTDOWN_START - COUNTDOWN_STEP))
+    errors = int((COUNTDOWN_START - said[0]) % COUNTDOWN_STEP != 0)
     errors += sum(1 for prev, cur in zip(said, said[1:], strict=False) if cur != prev - COUNTDOWN_STEP)
     return len(said), errors

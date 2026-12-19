@@ -128,7 +128,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 - 인증: `Authorization: Bearer <Pi 토큰>`. 본문은 녹음 파일 그대로(멀티파트 아님), `Content-Type`에 형식(`audio/wav`, `audio/mp4`(m4a), `audio/mpeg`). 10MB까지.
 - 이중과제 걷기: Pi는 `trial.completed`에 **`speech_upload: true`**를 넣고 `word_count`는 **비워(null) 보내고** 녹음을 올린다. 서버는 받아 적기가 끝날 때까지 최대 20초(`STT_WAIT_S`) 판정을 기다리고, 그 뒤 `word_count` < 3이면 `task_not_engaged`로 다시 걷게 한다. 업로드와 `trial.completed`는 어느 쪽이 먼저 와도 된다. 20초 안에 못 받아 적으면 단어 수 없이 판정한다.
 - `speech_upload`가 없거나 false면(녹음을 올리지 않는 지금의 Pi) 기다리지 않고 지금처럼 판정한다. 그래서 이 기능을 머지해도 Pi를 바꾸기 전까지는 동작이 그대로다. Pi가 `word_count`를 채워 보내도 그 값을 쓰고 기다리지 않는다(트윈의 가상 Pi가 이 방식).
-- 채점: 동물은 서로 다른 동물 이름 수(반복은 한 번, '개·소·말' 같은 한 글자는 따로 떨어진 단어일 때만). 숫자 세기는 말한 숫자 개수가 `word_count`, 바로 앞에 말한 숫자에서 3을 뺀 값이 아닌 숫자 수가 `error_count`(첫 숫자는 100이나 97이면 맞음). 받아 적은 글은 검사 상세의 `transcript`로 볼 수 있다.
+- 채점: 동물은 서로 다른 동물 이름 수(반복은 한 번, '개·소·말' 같은 한 글자는 따로 떨어진 단어일 때만). 숫자 세기는 말한 숫자 개수가 `word_count`, 바로 앞에 말한 숫자에서 3을 뺀 값이 아닌 숫자 수가 `error_count`(녹음은 Temi가 "출발하세요"를 끝낸 곳부터라 세기 도중의 숫자로 시작한다. 첫 숫자는 100에서 3씩 뺀 숫자(100, 97, …, 91, …)면 맞음). 받아 적은 글은 검사 상세의 `transcript`로 볼 수 있다.
 
 `trial.completed` payload:
 

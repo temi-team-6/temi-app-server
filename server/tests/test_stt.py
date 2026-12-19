@@ -37,7 +37,9 @@ def test_animals_counts_distinct_names_and_single_letters_only_alone() -> None:
 
 def test_countdown_counts_numbers_and_serial_errors() -> None:
     assert stt.score(Condition.COUNTDOWN, "100, 97, 94, 91, 88") == (5, 0)
-    assert stt.score(Condition.COUNTDOWN, "97, 94, 91") == (3, 0)  # 첫 숫자로 97도 맞음
+    assert stt.score(Condition.COUNTDOWN, "97, 94, 91") == (3, 0)
+    assert stt.score(Condition.COUNTDOWN, "91, 88, 85, 82") == (4, 0)  # 녹음은 세기 도중부터: 숫자열에 있는 첫 숫자는 맞음
+    assert stt.score(Condition.COUNTDOWN, "90, 87, 84") == (3, 1)  # 90은 100에서 3씩 빼서 나오지 않음
     # 93은 틀림(94여야). 그 뒤 90은 93에서 3을 바르게 뺐으니 맞음, 88은 틀림
     assert stt.score(Condition.COUNTDOWN, "100, 97, 93, 90, 88") == (5, 2)
     assert stt.score(Condition.COUNTDOWN, "백, 구십칠, 구십사") == (3, 0)

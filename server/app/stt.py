@@ -9,9 +9,11 @@ Pi는 걷는 동안 녹음만 하고(걸음 측정에 부담을 주지 않도록
 
 import asyncio
 import base64
+import io
 import logging
 import re
 import time
+import wave
 
 import httpx
 
@@ -39,6 +41,27 @@ def audio_mime(content_type: str | None) -> str:
     if not mime.startswith("audio/"):
         return "audio/wav"
     return MIME.get(mime.removeprefix("audio/"), mime)
+
+
+def skip_start(audio: bytes, seconds: float) -> bytes:
+    """wav의 앞 seconds초를 잘라 낸다. wav가 아니면 그대로 둔다.
+
+    이중과제 녹음은 출발 신호에 시작해 앞에 마이크 옆 Temi의 "출발하세요"가 크게 들어간다. 받아 적기 모델은 그
+    목소리만 말로 잡고, 등지고 멀어지며 말하는 참가자 목소리는 배경으로 버렸다(실제 검사 168~170: 잘라 내자 숫자가 나옴).
+    """
+    try:
+        with wave.open(io.BytesIO(audio)) as source:
+            params = source.getparams()
+            skip = min(int(seconds * source.getframerate()), source.getnframes())
+            source.setpos(skip)
+            frames = source.readframes(source.getnframes() - skip)
+    except (wave.Error, EOFError):
+        return audio
+    out = io.BytesIO()
+    with wave.open(out, "wb") as cut:
+        cut.setparams(params)
+        cut.writeframes(frames)
+    return out.getvalue()
 
 
 async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:

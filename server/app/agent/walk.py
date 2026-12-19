@@ -182,7 +182,9 @@ class WalkFlow(AgentCore):
             await asyncio.sleep(settings.lead_in_s)
         # 출발 신호는 참가자가 "출발하세요"를 듣는 때와 맞아야 한다. 대기열에 AI 대답이 남아 있으면 그 뒤에 나오므로 먼저 끝낸다.
         await self._until_temi_quiet()
-        await self._temi("temi.say", {"text": "출발하세요."})
+        cue = await self._temi("temi.say", {"text": "출발하세요."})
+        if condition != Condition.SINGLE:
+            self._go_cues[cue] = (trial_id, self._clock())
         await self._pi("trial.go", {"trial_id": trial_id})
 
     async def _say_and_wait(self, text: str) -> None:

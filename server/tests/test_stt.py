@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import wave
 from collections.abc import Callable
 
 import httpx
@@ -40,6 +42,27 @@ def test_countdown_counts_numbers_and_serial_errors() -> None:
     assert stt.score(Condition.COUNTDOWN, "100, 97, 93, 90, 88") == (5, 2)
     assert stt.score(Condition.COUNTDOWN, "백, 구십칠, 구십사") == (3, 0)
     assert stt.score(Condition.COUNTDOWN, "음 잘 모르겠어요") == (0, 0)
+
+
+def wav_of(seconds: float, rate: int = 16000) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(int(seconds * rate) * 2))
+    return out.getvalue()
+
+
+def seconds_of(audio: bytes) -> float:
+    with wave.open(io.BytesIO(audio)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+def test_skip_start_cuts_the_head_of_a_wav_and_leaves_other_audio_alone() -> None:
+    assert seconds_of(stt.skip_start(wav_of(4.0), 1.5)) == pytest.approx(2.5)
+    assert seconds_of(stt.skip_start(wav_of(1.0), 3.0)) == 0
+    assert stt.skip_start(b"not a wav", 1.0) == b"not a wav"
 
 
 def test_audio_mime() -> None:
@@ -177,6 +200,31 @@ async def test_walk_waits_for_server_transcript_and_saves_it(
     assert (dual[Condition.ANIMALS].word_count, dual[Condition.ANIMALS].transcript) == (5, "사자, 호랑이, 뱀, 말, 곰")
     assert (dual[Condition.COUNTDOWN].word_count, dual[Condition.COUNTDOWN].error_count) == (6, 0)
     assert all(t.status == TrialStatus.VALID for t in trials)
+
+
+async def test_dual_task_recording_is_cut_where_temi_finished_saying_go(
+    devices: FakeDevices, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    heard: list[float] = []
+
+    async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
+        heard.append(seconds_of(audio))
+        return "사자, 호랑이, 뱀", "fake-model"
+
+    monkeypatch.setattr(stt, "transcribe", transcribe)
+    devices.walk = NO_COUNT_WALK
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
+    trial_id = await trial_of(devices, "animals")
+    await devices.pi.wait_for("trial.go", lambda m: m["payload"]["trial_id"] == trial_id)
+    await devices.drain()
+    assert trial_id in agent.go_cue_s
+    agent.go_cue_s[trial_id] = 1.5  # 실제 Temi에서는 "출발하세요"가 끝나기까지 약 2.8초
+
+    res = await client.post(f"/api/trials/{trial_id}/speech", content=wav_of(6.0), headers=PI)
+
+    assert res.status_code == 200, res.text
+    assert heard == [pytest.approx(4.5)] and trial_id not in agent.go_cue_s
 
 
 async def test_too_few_words_heard_retries_the_walk(

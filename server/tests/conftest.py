@@ -61,6 +61,8 @@ async def fresh_state(migrated_schema: None) -> AsyncIterator[None]:
     agent.state = None
     agent.last_card = None
     agent.temi_location = None
+    agent._speaking.clear()
+    agent._temi_lines.clear()
     yield
     if agent.state is not None:
         for task in (agent.state.gate, agent.state.listener):

@@ -1,10 +1,16 @@
+import asyncio
+import time
+
 from sqlalchemy import select
 
+from app.agent import agent
+from app.agent.core import ECHO_WINDOW_S
 from app.db import SessionLocal
+from app.hub import hub
 from app.models import SessionStatus, TestSession
 
 from .conftest import get_user
-from .fakes import FakeDevices, connect_app
+from .fakes import FakeDevices, FakeSocket, connect_app
 
 
 async def start_first_walk(devices: FakeDevices, tag: str = "RFID-A-0001") -> None:
@@ -28,6 +34,41 @@ async def test_pi_mic_hearing_temi_is_ignored_but_participant_is_not(devices: Fa
     await devices.send("pi", "speech.heard", {"text": "다리가 아파요"})
     assert devices.pi.of_type("trial.abort")
     await devices.temi.wait_for("temi.ask")
+
+
+def silent_temi() -> None:
+    """say_done을 스스로 보내지 않는 Temi. 테스트가 언제 말을 끝냈는지 정한다."""
+    hub.devices["temi"] = FakeSocket()  # type: ignore[assignment]
+
+
+async def test_temi_line_is_echo_until_a_while_after_temi_finished_saying_it(devices: FakeDevices) -> None:
+    silent_temi()
+    now = [1000.0]
+    agent._clock = lambda: now[0]
+    try:
+        line = await agent._temi("temi.say", {"text": "시작선에 서 주세요."})
+        now[0] += ECHO_WINDOW_S + 3  # 앞 문장들에 밀려 보낸 지 한참 뒤에도 아직 말하는 중
+        assert agent._is_temi_echo("시작선에 서 주세요")
+
+        await devices.send("temi", "temi.say_done", reply_to=line)
+        now[0] += ECHO_WINDOW_S - 1
+        assert agent._is_temi_echo("시작점 앞에 서 주세요")
+        now[0] += 2
+        assert not agent._is_temi_echo("시작선에 서 주세요")
+    finally:
+        agent._clock = time.monotonic
+
+
+async def test_waiting_for_temi_to_be_quiet_needs_every_pending_line_finished(devices: FakeDevices) -> None:
+    silent_temi()
+    first = await agent._temi("temi.say", {"text": "네, 안녕하세요."})
+    second = await agent._temi("temi.say", {"text": "준비되시면 시작선에서 기다려 주세요."})
+    quiet = asyncio.create_task(agent._until_temi_quiet())
+
+    await devices.send("temi", "temi.say_done", reply_to=first)
+    assert second in agent._speaking and not quiet.done()
+    await devices.send("temi", "temi.say_done", reply_to=second)
+    await asyncio.wait_for(quiet, 1)
 
 
 async def test_mild_pain_switches_to_seated_game(devices: FakeDevices) -> None:

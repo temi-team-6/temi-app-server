@@ -97,6 +97,7 @@ class Agent(GuardianFlow):
             case TrialReady(trial_id=trial_id):
                 self._on_trial_ready(trial_id)
             case SayDone():
+                self._temi_finished(env.reply_to)
                 self._on_say_done(env.reply_to)
             case TrialCompleted():
                 await self._on_trial_completed(payload)

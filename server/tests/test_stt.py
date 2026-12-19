@@ -105,7 +105,8 @@ async def test_dual_task_speech_goes_to_the_task_model_with_the_rule(gemini: Cal
     (path, body), = sent
     assert path.endswith(f"/{settings.gemini_countdown_model}:generateContent")
     prompt, audio = body["contents"][0]["parts"]
-    assert "고치지 마세요" in prompt["text"] and "숫자를 거꾸로" in prompt["text"]
+    assert "고치지 마세요" in prompt["text"] and "짐작하지 마세요" in prompt["text"]
+    assert "거꾸로" not in prompt["text"]  # 숫자 과제라고 알려 주면 틀린 숫자를 규칙대로 고쳐 적었다
     assert audio["inlineData"]["mimeType"] == "audio/wav"
 
 

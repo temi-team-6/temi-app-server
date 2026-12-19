@@ -86,7 +86,7 @@ async def test_pi_module_records_uploads_and_server_scores(
     client: AsyncClient,
     fake_transcribe: list[str],  # type: ignore[no-untyped-def]  # noqa: F811
 ) -> None:
-    fake_transcribe += ["사자, 호랑이, 뱀, 얼룩말, 북극곰", "100, 97, 94, 66, 28, 32, 58"]
+    fake_transcribe += ["사자, 호랑이, 뱀, 얼룩말, 북극곰", "100, 99, 98, 66, 65, 70, 69"]
     loop = asyncio.get_running_loop()
     uploads: list[tuple[str, int, str]] = []
 
@@ -121,4 +121,4 @@ async def test_pi_module_records_uploads_and_server_scores(
         5,
         "사자, 호랑이, 뱀, 얼룩말, 북극곰",
     )
-    assert (trials[Condition.COUNTDOWN].word_count, trials[Condition.COUNTDOWN].error_count) == (7, 4)
+    assert (trials[Condition.COUNTDOWN].word_count, trials[Condition.COUNTDOWN].error_count) == (7, 2)

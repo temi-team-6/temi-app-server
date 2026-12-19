@@ -7,7 +7,7 @@
     docker compose run --rm --no-deps -v ./scripts:/scripts -v <녹음 폴더>:/rec api \\
         python /scripts/demo_speech.py --animals /rec/animals.m4a --countdown /rec/countdown.m4a [--tag RFID-A-0001]
 
-녹음은 이중과제 걷기 한 번 분량(동물 이름 말하기, 100부터 3씩 거꾸로 세기). 형식은 m4a·wav·mp3.
+녹음은 이중과제 걷기 한 번 분량(동물 이름 말하기, 100부터 1씩 거꾸로 세기). 형식은 m4a·wav·mp3.
 """
 
 import argparse

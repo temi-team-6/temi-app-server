@@ -36,7 +36,7 @@ MAX_ATTEMPTS = 3
 INSTRUCTION = {
     Condition.SINGLE: "시작선에 서 주세요. 신호가 나면 평소 속도로 끝선까지 걸어가세요.",
     Condition.ANIMALS: "이번에는 걸으면서 생각나는 동물 이름을 계속 소리 내어 말해 주세요.",
-    Condition.COUNTDOWN: "이번에는 걸으면서 100부터 3씩 거꾸로 세어 주세요.",
+    Condition.COUNTDOWN: "이번에는 걸으면서 100부터 1씩 거꾸로 세어 주세요.",
 }
 UNKNOWN_CARD_SAY = "등록되지 않은 카드예요. 선생님께 확인해 주세요."
 SPEECH_WAIT_SAY = "말씀하신 내용을 확인하고 있어요. 잠시만 기다려 주세요."

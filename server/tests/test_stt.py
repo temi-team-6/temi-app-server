@@ -34,14 +34,13 @@ def test_animals_counts_distinct_names_and_single_letters_only_alone() -> None:
     assert stt.score(Condition.ANIMALS, "") == (0, None)
 
 
-def test_countdown_counts_numbers_and_serial_errors() -> None:
-    assert stt.score(Condition.COUNTDOWN, "100, 97, 94, 91, 88") == (5, 0)
-    assert stt.score(Condition.COUNTDOWN, "97, 94, 91") == (3, 0)
-    assert stt.score(Condition.COUNTDOWN, "91, 88, 85, 82") == (4, 0)  # 녹음은 세기 도중부터: 숫자열에 있는 첫 숫자는 맞음
-    assert stt.score(Condition.COUNTDOWN, "90, 87, 84") == (3, 1)  # 90은 100에서 3씩 빼서 나오지 않음
-    # 93은 틀림(94여야). 그 뒤 90은 93에서 3을 바르게 뺐으니 맞음, 88은 틀림
-    assert stt.score(Condition.COUNTDOWN, "100, 97, 93, 90, 88") == (5, 2)
-    assert stt.score(Condition.COUNTDOWN, "백, 구십칠, 구십사") == (3, 0)
+def test_countdown_counts_numbers_and_errors() -> None:
+    assert stt.score(Condition.COUNTDOWN, "100, 99, 98, 97, 96") == (5, 0)
+    assert stt.score(Condition.COUNTDOWN, "93, 92, 91") == (3, 0)  # 녹음은 세기 도중부터라 첫 숫자는 채점하지 않음
+    assert stt.score(Condition.COUNTDOWN, "95, 94, 92, 91") == (4, 0)  # 93을 받아 적지 못함: 하나 놓친 건 오류가 아님
+    # 같은 숫자 반복(94), 커짐(97), 많이 건너뜀(80)은 오류. 각 오류 뒤에서 바르게 이어 세면 맞음
+    assert stt.score(Condition.COUNTDOWN, "95, 94, 94, 93, 97, 96, 80, 79") == (8, 3)
+    assert stt.score(Condition.COUNTDOWN, "백, 구십구, 구십팔") == (3, 0)
     assert stt.score(Condition.COUNTDOWN, "음 잘 모르겠어요") == (0, 0)
 
 
@@ -197,7 +196,7 @@ async def trial_of(devices: FakeDevices, condition: str, attempt: int = 1) -> in
 async def test_walk_waits_for_server_transcript_and_saves_it(
     devices: FakeDevices, client: AsyncClient, fake_transcribe: list[str]
 ) -> None:
-    fake_transcribe += ["사자, 호랑이, 뱀, 말, 곰", "100, 97, 94, 91, 88, 85"]
+    fake_transcribe += ["사자, 호랑이, 뱀, 말, 곰", "100, 99, 98, 97, 96, 95"]
     devices.walk = NO_COUNT_WALK
 
     await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})

@@ -23,9 +23,9 @@ const CLIPS=[];for(const d of[1,3,5])for(const t of["animals","countdown"])CLIPS
 const RATE=16000;let dirHandle=null,stream=null,ctx=null,src=null,chunks=[],cur=null,t0=0,timer=null,analyser=null;
 const $=id=>document.getElementById(id);
 function ui(){const L=$("list");L.innerHTML="";for(const c of CLIPS){const b=document.createElement("div");b.className="box";
-b.innerHTML=`<div class="row"><span class="name">${c.d}m · ${c.t=="animals"?"동물 이름":"100에서 3씩 빼기"}</span>
+b.innerHTML=`<div class="row"><span class="name">${c.d}m · ${c.t=="animals"?"동물 이름":"100부터 1씩 거꾸로 세기"}</span>
 <button class="go">● 녹음</button><span class="st">${c.saved?(c.gaps>2?"⚠ 끊김 "+c.gaps+"번 감지 · ":"저장됨 ✓ ")+c.file:"아직 없음"}</span>${c.url?`<audio controls src="${c.url}" style="height:32px"></audio>`:""}<span></span></div>
-<div class="row" style="margin-top:8px"><input type="text" placeholder="${c.t=="animals"?"실제로 말한 동물: 사자, 호랑이, 뱀":"실제로 말한 숫자: 100, 97, 94"}" value="${c.truth||""}"></div>`;
+<div class="row" style="margin-top:8px"><input type="text" placeholder="${c.t=="animals"?"실제로 말한 동물: 사자, 호랑이, 뱀":"실제로 말한 숫자: 100, 99, 98"}" value="${c.truth||""}"></div>`;
 const btn=b.querySelector(".go"),st=b.querySelector(".st"),inp=b.querySelector("input");inp.oninput=()=>c.truth=inp.value;
 if(cur===c){btn.textContent="■ 정지";btn.classList.add("rec");st.textContent="녹음 중 0초"}
 else if(cur)btn.disabled=true;

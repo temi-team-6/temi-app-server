@@ -97,6 +97,10 @@ class AgentCore:
         # 앞 문장이 길면 뒤 문장은 늦게 나온다.
         self._speaking: dict[str, tuple[float, str]] = {}
         self._quiet: asyncio.Event | None = None
+        # trial_id → 출발 신호(trial.go)부터 Temi가 "출발하세요"를 끝낼 때까지 걸린 초. 이중과제 녹음은 trial.go에
+        # 시작하므로 그 앞부분에 마이크 옆 Temi 목소리가 크게 들어 있다(api.upload_trial_speech가 잘라 낸다).
+        self.go_cue_s: dict[int, float] = {}
+        self._go_cues: dict[str, tuple[int, float]] = {}
         self._clock = time.monotonic
         # trial_id → 서버가 그 걷기의 녹음을 받아 적고 채점을 마쳤음(api.upload_trial_speech가 알린다)
         self._speech_done: dict[int, asyncio.Event] = {}
@@ -128,6 +132,9 @@ class AgentCore:
         line = self._speaking.pop(say_id, None) if say_id is not None else None
         if line is not None:
             self._temi_lines.append((self._clock(), line[1]))
+        cue = self._go_cues.pop(say_id, None) if say_id is not None else None
+        if cue is not None:
+            self.go_cue_s[cue[0]] = self._clock() - cue[1]
         self._forget_stale_speech()
 
     def _forget_stale_speech(self) -> None:

@@ -1,4 +1,4 @@
-"""음성 받아 적기(Google Gemini)와 이중과제 채점.
+"""음성 받아 적기(Google Gemini 받아 적기 전용 모델)와 이중과제 채점.
 
 Pi는 걷는 동안 녹음만 하고(걸음 측정에 부담을 주지 않도록), 걷기가 끝나면 녹음을 서버에 올린다.
 서버가 Gemini로 들리는 그대로 받아 적고, 받아 적은 글로 단어 수·오류 수를 센다.
@@ -20,20 +20,9 @@ from .models import Condition
 
 log = logging.getLogger(__name__)
 
-GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models"
-FALLBACK_MODEL = "gemini-flash-latest"  # 설정한 모델이 사라졌을 때(404)만 쓴다
-
-# 검사에서는 틀린 숫자도 중요한 정보다. 정답 순서를 주거나 고쳐 적게 하면 오류가 사라진다.
-RULE = (
-    "이 녹음을 들리는 그대로 한국어로 받아 적으세요. 말한 사람이 틀린 숫자나 말을 했어도 고치지 마세요. "
-    "숫자는 아라비아 숫자로, 단어나 숫자 사이는 쉼표로 구분하고, 받아 적은 내용만 출력하세요. "
-    "말소리가 없으면 아무것도 출력하지 마세요."
-)
-CONTEXT = {
-    Condition.ANIMALS: " 참고: 동물 이름을 말하는 과제입니다.",
-    Condition.COUNTDOWN: " 참고: 숫자를 거꾸로 세는 과제입니다.",
-}
-MIME = {"m4a": "audio/mp4", "mp4": "audio/mp4", "mpeg": "audio/mpeg", "mp3": "audio/mpeg", "x-wav": "audio/wav"}
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/interactions"
+LANGUAGE = "ko-KR"
+MIME = {"mp4": "audio/m4a", "x-m4a": "audio/m4a", "mp3": "audio/mpeg", "x-wav": "audio/wav"}
 
 
 class SttError(Exception):
@@ -45,7 +34,7 @@ def enabled() -> bool:
 
 
 def audio_mime(content_type: str | None) -> str:
-    """요청의 Content-Type을 Gemini가 받는 형식으로 맞춘다. 모르면 wav로 본다."""
+    """요청의 Content-Type을 받아 적기 모델이 받는 형식으로 맞춘다. 모르면 wav로 본다."""
     mime = (content_type or "").split(";")[0].strip().lower()
     if not mime.startswith("audio/"):
         return "audio/wav"
@@ -55,36 +44,30 @@ def audio_mime(content_type: str | None) -> str:
 async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
     """녹음을 받아 적는다. (받아 적은 글, 쓴 모델)을 돌려준다.
 
+    LLM에 받아 적게 하지 않고 받아 적기 전용 모델(gemini-transcribe-1)을 쓴다. 더 빠르고, 기본 모드(verbatim)는
+    들리는 그대로 적어 틀린 숫자도 고치지 않는다. 동물 과제면 동물 이름을 인식 후보(custom_vocabulary)로 준다.
     사용량 제한(429)·혼잡(503)이면 구글이 알려 준 시간만큼 쉬고 다시 시도하되,
     전체 시간이 settings.stt_timeout_s를 넘으면 포기한다.
     """
     if not enabled():
         raise SttError("GEMINI_API_KEY가 없음")
-    prompt = RULE + CONTEXT.get(condition, "") if condition else RULE
+    config: dict[str, object] = {"language_codes": [LANGUAGE]}
+    if condition == Condition.ANIMALS:
+        config["custom_vocabulary"] = ANIMALS
+    model = settings.gemini_stt_model
     body = {
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt},
-                    {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}},
-                ]
-            }
-        ],
-        "generationConfig": {"temperature": 0},
+        "model": model,
+        "input": [{"type": "audio", "data": base64.b64encode(audio).decode(), "mime_type": mime}],
+        "generation_config": {"transcription_config": config},
     }
     headers = {"x-goog-api-key": settings.gemini_api_key.strip()}
     deadline = time.monotonic() + settings.stt_timeout_s
-    model = settings.gemini_stt_model
     async with httpx.AsyncClient(timeout=settings.stt_timeout_s) as client:
         while True:
             try:
-                res = await client.post(f"{GEMINI_API}/{model}:generateContent", json=body, headers=headers)
+                res = await client.post(GEMINI_API, json=body, headers=headers)
             except httpx.HTTPError as e:
                 raise SttError(f"연결 실패: {type(e).__name__}") from e
-            if res.status_code == 404 and model != FALLBACK_MODEL:
-                log.warning("STT model %s unavailable, falling back to %s", model, FALLBACK_MODEL)
-                model = FALLBACK_MODEL
-                continue
             if res.status_code in (429, 503):
                 delay = _retry_delay(res.text)
                 if time.monotonic() + delay > deadline:
@@ -94,8 +77,9 @@ async def transcribe(audio: bytes, mime: str, condition: Condition | None = None
                 continue
             if res.status_code != 200:
                 raise SttError(f"{res.status_code} {res.text[:200]}")
-            parts = (res.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
-            return " ".join(p.get("text", "") for p in parts).strip(), model
+            steps = res.json().get("steps") or []
+            texts = [c.get("text", "") for s in steps for c in s.get("content") or [] if c.get("type") == "text"]
+            return " ".join(texts).strip(), model
 
 
 def _retry_delay(body: str) -> float:

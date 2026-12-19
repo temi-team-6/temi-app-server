@@ -82,6 +82,11 @@ class GameCompleted(BaseModel):
         return self
 
 
+class GameFailed(BaseModel):
+    game_id: int
+    reason: str = Field(description="Pi가 본 실패 이유(버튼 패드 응답 없음, 연결 끊김, 시간 초과 등)")
+
+
 class GameRequest(BaseModel):
     """Temi 화면의 게임 버튼. 누가 하는지는 바로 전에 찍은 카드로 정한다."""
 
@@ -120,6 +125,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     "temi.say_done": SayDone,
     "game.completed": GameCompleted,
     "game.request": GameRequest,
+    "game.failed": GameFailed,
     "speech.heard": SpeechHeard,
     "safety.alert": SafetyAlert,
     "temi.arrived": Arrived,

@@ -112,6 +112,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `trial.progress` | `{trial_id, position_m}` | 선택. 걷는 동안 시작선에서부터 간 거리(m, 0~4)를 초당 몇 번 보낸다. 트윈 지도에만 쓰고 판정에는 쓰지 않는다. 발목 x 픽셀을 시작선·끝선 픽셀 사이로 비례시키면 된다 |
 | `trial.completed` | 아래 표 | 측정이 끝났을 때. 측정 실패도 보낸다(`speed_mps: null`) |
 | `game.completed` | `{game_id, rt_ms[], correct[], raw?}` | 버튼 패드 게임(두더지 잡기)이 끝났을 때. 두 배열 길이는 같아야 한다 |
+| `game.failed` | `{game_id, reason}` | 버튼 패드 게임을 끝내지 못했을 때(Arduino 응답 없음, 오류, 연결 끊김, 시간 초과). 서버는 Temi로 안내하고 요양사 확인 요청(`game_failed`)을 만든 뒤 검사를 중단한다 |
 | `safety.alert` | `{kind, detail?}` | 주저앉음 등 안전 신호. `kind`: `fall` |
 | `speech.heard` | `{text}` | 검사가 진행 중일 때 Pi 마이크로 들은 참가자 발화를 받아 적은 글자. 말한 덩어리마다 하나. Pi가 Temi 위에 있어 Temi 목소리도 들어가므로, 서버는 최근 15초 안에 Temi가 한 문장과 거의 같은 글자(글자만 비교해 60% 이상 같거나, 4글자 이상이 그 문장에 그대로 들어 있음)는 버린다. Pi는 걸러 보내지 않아도 된다. **Pi가 직접 받아 적지 않을 때는 녹음을 `POST /api/speech`로 올린다**(아래 "음성 업로드") |
 

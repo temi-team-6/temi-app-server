@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.agent import agent
 from app.config import settings
 from app.db import SessionLocal
-from app.models import GameResult, GameStatus, SessionStatus, Trial, TrialStatus
+from app.models import AgentRequest, GameResult, GameStatus, SessionStatus, Trial, TrialStatus
 
 from .fakes import FakeDevices
 from .test_care_flow import current_session, start_first_walk
@@ -102,3 +102,29 @@ async def test_a_second_press_during_the_game_is_ignored(devices: FakeDevices) -
 async def test_bad_level_is_refused(devices: FakeDevices) -> None:
     await devices.send("temi", "game.request", {"game_type": "whack", "level": 9})
     assert devices.temi.of_type("error")
+
+
+async def test_a_failed_button_pad_ends_the_game_and_asks_staff_to_check(devices: FakeDevices) -> None:
+    await start_first_walk(devices)
+    walking = await current_session()
+    await devices.send("temi", "game.request", {"game_type": "whack"})
+    start = await devices.pi.wait_for("game.start")
+
+    await devices.send("pi", "game.failed", {"game_id": start["payload"]["game_id"], "reason": "no answer from the pad"})
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
+
+    session = await current_session()
+    assert session.id == walking.id and session.status == SessionStatus.ABORTED
+    [game] = await games(walking.id)
+    assert game.status == GameStatus.ABORTED
+    async with SessionLocal() as db:
+        request = await db.scalar(select(AgentRequest).where(AgentRequest.session_id == walking.id,
+                                                             AgentRequest.topic == "game_failed"))
+    assert request is not None
+
+
+async def test_game_failed_without_a_running_game_is_ignored(devices: FakeDevices) -> None:
+    await devices.send("pi", "game.failed", {"game_id": 999, "reason": "no answer from the pad"})
+
+    assert agent.state is None
+    assert devices.temi.of_type("temi.say") == []

@@ -19,6 +19,7 @@ from ..protocol import (
     Arrived,
     Envelope,
     GameCompleted,
+    GameFailed,
     GameRequest,
     GotoFailed,
     RfidScanned,
@@ -103,6 +104,8 @@ class Agent(GuardianFlow):
                 await self._on_game_completed(payload)
             case GameRequest():
                 await self._on_game_request(payload)
+            case GameFailed():
+                await self._on_game_failed(payload)
             case SpeechHeard(text=text) if device == "pi" and self._is_temi_echo(text):
                 log.info("ignored Temi's own voice heard by the pi mic: %s", text)
             case SpeechHeard(text=text):

@@ -37,10 +37,13 @@ class Settings(BaseSettings):
     # 짧은 말(질문·통증 호소)과, 이중과제 받아 적기가 실패했을 때의 예비. 빠르다.
     gemini_stt_model: str = "gemini-transcribe-1"
     stt_timeout_s: float = 30.0
-    # 이중과제 걷기 녹음. 참가자가 마이크를 등지고 멀어지며 말해 소리가 작고 울리는데, 받아 적기 전용 모델은
-    # 그 말을 버리거나 지어냈고 이 모델은 받아 적었다(실제 검사 168~173). 대신 3~30초 걸린다.
-    gemini_task_model: str = "gemini-flash-latest"
-    task_stt_timeout_s: float = 40.0
+    # 이중과제 걷기 녹음은 과제별 모델로 받아 적는다. 참가자가 마이크를 등지고 멀어지며 말해 소리가 작고 울리는데,
+    # 받아 적기 전용 모델은 그 말을 버리거나 지어냈다. gemini-flash-latest는 동물 녹음에서 27~40초 넘게 걸려 시간
+    # 초과가 났고, gemini-3.6-flash(기본 생각하기)는 5~10초에 숫자는 정확, 동물은 1~2개 덜 잡았다(검사 168~173).
+    gemini_animals_model: str = "gemini-3.6-flash"
+    gemini_countdown_model: str = "gemini-3.6-flash"
+    # 과제 모델 한 번의 시간. 넘기면 예비(gemini_stt_model)로 받아 적는다. 둘을 더해도 stt_wait_s 안에 끝난다.
+    task_stt_timeout_s: float = 25.0
     # 이중과제 trial.completed에 word_count가 없으면 녹음 업로드·받아 적기를 이만큼 기다린 뒤 판정한다.
     stt_wait_s: float = 60.0
     # 그동안 이만큼 지나도 결과가 없으면 Temi가 잠시 기다려 달라고 말한다.

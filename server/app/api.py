@@ -22,6 +22,7 @@ from .models import (
     Resident,
     Role,
     Trial,
+    TrialStatus,
     User,
 )
 from .protocol import Envelope, make
@@ -287,6 +288,7 @@ async def upload_trial_speech(trial_id: int, request: Request, device: str = Dep
 
     Pi는 걷기가 끝나면 이걸 올리고 trial.completed에는 word_count를 비워 보낸다. 서버는 받아 적기가 끝날 때까지
     (최대 STT_WAIT_S초) 판정을 기다린다. 업로드와 trial.completed는 어느 쪽이 먼저 와도 된다. 녹음은 저장하지 않는다.
+    이미 판정이 끝난 trial(받아 적기를 기다리다 시간을 넘긴 경우, 중단된 경우)의 녹음은 409로 거절한다.
     """
     if device != "pi":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "pi only")
@@ -295,7 +297,12 @@ async def upload_trial_speech(trial_id: int, request: Request, device: str = Dep
         raise HTTPException(status.HTTP_404_NOT_FOUND, "trial not found")
     if trial.condition == Condition.SINGLE:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "single walk has no speech task")
+    if trial.status != TrialStatus.RUNNING:
+        raise HTTPException(status.HTTP_409_CONFLICT, "trial already judged")
     text, model = await _transcribe(await _read_audio(request), request, trial.condition)
+    await db.refresh(trial)
+    if trial.status != TrialStatus.RUNNING:  # 받아 적는 동안 판정이 끝났다(기다리는 시간을 넘김). 결과를 덮어쓰지 않는다.
+        raise HTTPException(status.HTTP_409_CONFLICT, "trial already judged")
     words, errors = stt.score(trial.condition, text)
     trial.transcript, trial.word_count, trial.error_count = text, words, errors
     trial.raw = {**(trial.raw or {}), "stt_model": model}

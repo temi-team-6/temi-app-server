@@ -55,7 +55,7 @@ def audio_mime(content_type: str | None) -> str:
 async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
     """녹음을 받아 적는다. (받아 적은 글, 쓴 모델)을 돌려준다.
 
-    이중과제 걷기 녹음(condition이 있음)은 settings.gemini_task_model에 받아 적게 하고, 실패하거나 늦으면
+    이중과제 걷기 녹음(condition이 있음)은 과제별 모델(task_model)에 받아 적게 하고, 실패하거나 늦으면
     받아 적기 전용 모델로 대신 받아 적는다. 짧은 말(condition 없음)은 처음부터 전용 모델을 쓴다.
     """
     if not enabled():
@@ -64,13 +64,17 @@ async def transcribe(audio: bytes, mime: str, condition: Condition | None = None
         try:
             return await _ask_task_model(audio, mime, condition)
         except SttError as e:
-            log.warning("task STT with %s failed (%s), using %s", settings.gemini_task_model, e, settings.gemini_stt_model)
+            log.warning("task STT with %s failed (%s), using %s", task_model(condition), e, settings.gemini_stt_model)
     return await _transcribe(audio, mime, condition)
+
+
+def task_model(condition: Condition) -> str:
+    return settings.gemini_animals_model if condition == Condition.ANIMALS else settings.gemini_countdown_model
 
 
 async def _ask_task_model(audio: bytes, mime: str, condition: Condition) -> tuple[str, str]:
     """받아 적기 지시와 함께 녹음을 Gemini 모델에 보낸다. 한 번만 시도한다(실패하면 예비 모델이 있다)."""
-    model = settings.gemini_task_model
+    model = task_model(condition)
     body = {
         "contents": [
             {
@@ -201,7 +205,7 @@ def score(condition: Condition, text: str) -> tuple[int, int | None]:
     """(단어 수, 오류 수). 동물은 서로 다른 동물 수(반복은 한 번), 오류 수는 없다.
     숫자 세기는 말한 숫자 개수와 오류 수. 연속 빼기 검사의 보통 채점처럼 각 숫자를 바로 앞에 말한 숫자에서
     3을 뺀 값과 비교한다(앞에서 틀렸어도 거기서 3을 바르게 빼면 맞음). 참가자는 "말하기를 시작하세요"에 세기 시작하고
-    녹음은 Temi가 "출발하세요"를 끝낸 곳부터라 중간 숫자로 시작한다. 그래서 첫 숫자는 100에서 3씩 뺀 숫자
+    녹음은 출발 신호부터라 중간 숫자로 시작한다. 그래서 첫 숫자는 100에서 3씩 뺀 숫자
     (100, 97, …, 91, …)면 맞음으로 본다."""
     if condition == Condition.ANIMALS:
         return len(set(animals(text))), None

@@ -39,6 +39,7 @@ INSTRUCTION = {
     Condition.COUNTDOWN: "이번에는 걸으면서 100부터 3씩 거꾸로 세어 주세요.",
 }
 UNKNOWN_CARD_SAY = "등록되지 않은 카드예요. 선생님께 확인해 주세요."
+SPEECH_WAIT_SAY = "말씀하신 내용을 확인하고 있어요. 잠시만 기다려 주세요."
 RETRY_SAY = {
     "stopped": "중간에 멈추셨네요. 끝선까지 멈추지 말고 걸어 주세요.",
     "out_of_frame": "제가 잘 보지 못했어요. 표시된 선 안쪽으로 걸어 주세요.",
@@ -183,9 +184,7 @@ class WalkFlow(AgentCore):
             await asyncio.sleep(settings.lead_in_s)
         # 출발 신호는 참가자가 "출발하세요"를 듣는 때와 맞아야 한다. 대기열에 AI 대답이 남아 있으면 그 뒤에 나오므로 먼저 끝낸다.
         await self._until_temi_quiet()
-        cue = await self._temi("temi.say", {"text": "출발하세요."})
-        if condition != Condition.SINGLE:
-            self._go_cues[cue] = (trial_id, self._clock())
+        await self._temi("temi.say", {"text": "출발하세요."})
         await self._pi("trial.go", {"trial_id": trial_id})
 
     async def _say_and_wait(self, text: str) -> None:
@@ -236,11 +235,13 @@ class WalkFlow(AgentCore):
         st = self._require_state()
         if wait_for_speech:
             done = self._speech_done.setdefault(m.trial_id, asyncio.Event())
-            try:
-                await asyncio.wait_for(done.wait(), settings.stt_wait_s)
-            except TimeoutError:
-                log.warning("no speech transcript for trial %s within %ss, judging without it",
-                            m.trial_id, settings.stt_wait_s)
+            say_after = min(settings.stt_wait_say_s, settings.stt_wait_s)
+            if not await _set_within(done, say_after):
+                if settings.stt_wait_s > say_after:  # 받아 적기는 길게는 30초 넘게 걸린다
+                    await self._temi("temi.say", {"text": SPEECH_WAIT_SAY})
+                if not await _set_within(done, settings.stt_wait_s - say_after):
+                    log.warning("no speech transcript for trial %s within %ss, judging without it",
+                                m.trial_id, settings.stt_wait_s)
         self._speech_done.pop(m.trial_id, None)
         async with SessionLocal() as db:
             trial = await db.get(Trial, m.trial_id)
@@ -391,3 +392,11 @@ class WalkFlow(AgentCore):
             trial.completed_at = datetime.now(UTC)
             await db.commit()
         return trial.condition, trial.attempt
+
+
+async def _set_within(event: asyncio.Event, seconds: float) -> bool:
+    try:
+        await asyncio.wait_for(event.wait(), seconds)
+    except TimeoutError:
+        return False
+    return True

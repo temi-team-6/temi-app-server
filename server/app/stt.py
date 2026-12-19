@@ -1,4 +1,4 @@
-"""음성 받아 적기(Google Gemini 받아 적기 전용 모델)와 이중과제 채점.
+"""음성 받아 적기(Google Gemini)와 이중과제 채점.
 
 Pi는 걷는 동안 녹음만 하고(걸음 측정에 부담을 주지 않도록), 걷기가 끝나면 녹음을 서버에 올린다.
 서버가 Gemini로 들리는 그대로 받아 적고, 받아 적은 글로 단어 수·오류 수를 센다.
@@ -9,11 +9,9 @@ Pi는 걷는 동안 녹음만 하고(걸음 측정에 부담을 주지 않도록
 
 import asyncio
 import base64
-import io
 import logging
 import re
 import time
-import wave
 
 import httpx
 
@@ -22,8 +20,19 @@ from .models import Condition
 
 log = logging.getLogger(__name__)
 
-GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/interactions"
+INTERACTIONS_API = "https://generativelanguage.googleapis.com/v1beta/interactions"
+MODELS_API = "https://generativelanguage.googleapis.com/v1beta/models"
 LANGUAGE = "ko-KR"
+# 검사에서는 틀린 숫자도 중요한 정보다. 정답 순서를 주거나 고쳐 적게 하면 오류가 사라진다.
+TASK_RULE = (
+    "이 녹음을 들리는 그대로 한국어로 받아 적으세요. 멀리서 작게 말하는 목소리도 받아 적으세요. "
+    "말한 사람이 틀린 숫자나 말을 했어도 고치지 마세요. 숫자는 아라비아 숫자로, 단어나 숫자 사이는 쉼표로 구분하고 "
+    "받아 적은 내용만 출력하세요. 말소리가 없으면 아무것도 출력하지 마세요."
+)
+TASK_CONTEXT = {
+    Condition.ANIMALS: " 참고: 동물 이름을 말하는 과제입니다.",
+    Condition.COUNTDOWN: " 참고: 숫자를 거꾸로 세는 과제입니다.",
+}
 MIME = {"mp4": "audio/m4a", "x-m4a": "audio/m4a", "mp3": "audio/mpeg", "x-wav": "audio/wav"}
 
 
@@ -43,37 +52,54 @@ def audio_mime(content_type: str | None) -> str:
     return MIME.get(mime.removeprefix("audio/"), mime)
 
 
-def skip_start(audio: bytes, seconds: float) -> bytes:
-    """wav의 앞 seconds초를 잘라 낸다. wav가 아니면 그대로 둔다.
-
-    이중과제 녹음은 출발 신호에 시작해 앞에 마이크 옆 Temi의 "출발하세요"가 크게 들어간다. 받아 적기 모델은 그
-    목소리만 말로 잡고, 등지고 멀어지며 말하는 참가자 목소리는 배경으로 버렸다(실제 검사 168~170: 잘라 내자 숫자가 나옴).
-    """
-    try:
-        with wave.open(io.BytesIO(audio)) as source:
-            params = source.getparams()
-            skip = min(int(seconds * source.getframerate()), source.getnframes())
-            source.setpos(skip)
-            frames = source.readframes(source.getnframes() - skip)
-    except (wave.Error, EOFError):
-        return audio
-    out = io.BytesIO()
-    with wave.open(out, "wb") as cut:
-        cut.setparams(params)
-        cut.writeframes(frames)
-    return out.getvalue()
-
-
 async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
     """녹음을 받아 적는다. (받아 적은 글, 쓴 모델)을 돌려준다.
 
-    LLM에 받아 적게 하지 않고 받아 적기 전용 모델(gemini-transcribe-1)을 쓴다. 더 빠르고, 기본 모드(verbatim)는
-    들리는 그대로 적어 틀린 숫자도 고치지 않는다. 동물 과제면 동물 이름을 인식 후보(custom_vocabulary)로 준다.
-    사용량 제한(429)·혼잡(503)이면 구글이 알려 준 시간만큼 쉬고 다시 시도하되,
-    전체 시간이 settings.stt_timeout_s를 넘으면 포기한다.
+    이중과제 걷기 녹음(condition이 있음)은 settings.gemini_task_model에 받아 적게 하고, 실패하거나 늦으면
+    받아 적기 전용 모델로 대신 받아 적는다. 짧은 말(condition 없음)은 처음부터 전용 모델을 쓴다.
     """
     if not enabled():
         raise SttError("GEMINI_API_KEY가 없음")
+    if condition is not None:
+        try:
+            return await _ask_task_model(audio, mime, condition)
+        except SttError as e:
+            log.warning("task STT with %s failed (%s), using %s", settings.gemini_task_model, e, settings.gemini_stt_model)
+    return await _transcribe(audio, mime, condition)
+
+
+async def _ask_task_model(audio: bytes, mime: str, condition: Condition) -> tuple[str, str]:
+    """받아 적기 지시와 함께 녹음을 Gemini 모델에 보낸다. 한 번만 시도한다(실패하면 예비 모델이 있다)."""
+    model = settings.gemini_task_model
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": TASK_RULE + TASK_CONTEXT.get(condition, "")},
+                    {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}},
+                ]
+            }
+        ],
+        "generationConfig": {"temperature": 0},
+    }
+    headers = {"x-goog-api-key": settings.gemini_api_key.strip()}
+    async with httpx.AsyncClient(timeout=settings.task_stt_timeout_s) as client:
+        try:
+            res = await client.post(f"{MODELS_API}/{model}:generateContent", json=body, headers=headers)
+        except httpx.HTTPError as e:
+            raise SttError(f"연결 실패: {type(e).__name__}") from e
+    if res.status_code != 200:
+        raise SttError(f"{res.status_code} {res.text[:200]}")
+    parts = (res.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+    return " ".join(p.get("text", "") for p in parts).strip(), model
+
+
+async def _transcribe(audio: bytes, mime: str, condition: Condition | None) -> tuple[str, str]:
+    """받아 적기 전용 모델(settings.gemini_stt_model). 기본 모드(verbatim)는 들리는 그대로 적는다.
+
+    동물 과제면 동물 이름을 인식 후보(custom_vocabulary)로 준다. 사용량 제한(429)·혼잡(503)이면 구글이 알려 준
+    시간만큼 쉬고 다시 시도하되, 전체 시간이 settings.stt_timeout_s를 넘으면 포기한다.
+    """
     config: dict[str, object] = {"language_codes": [LANGUAGE]}
     if condition == Condition.ANIMALS:
         config["custom_vocabulary"] = ANIMALS
@@ -88,7 +114,7 @@ async def transcribe(audio: bytes, mime: str, condition: Condition | None = None
     async with httpx.AsyncClient(timeout=settings.stt_timeout_s) as client:
         while True:
             try:
-                res = await client.post(GEMINI_API, json=body, headers=headers)
+                res = await client.post(INTERACTIONS_API, json=body, headers=headers)
             except httpx.HTTPError as e:
                 raise SttError(f"연결 실패: {type(e).__name__}") from e
             if res.status_code in (429, 503):

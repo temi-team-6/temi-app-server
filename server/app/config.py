@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     agent_ai_timeout_s: float = 6.0
     # 음성 받아 적기(app/stt.py). 비어 있으면 받아 적지 않고 Pi가 보낸 word_count만 쓴다.
     gemini_api_key: str = ""
-    gemini_stt_model: str = "gemini-transcribe-1"
+    gemini_stt_model: str = "gemini-3.5-transcribe"
     stt_timeout_s: float = 30.0
     # 이중과제 trial.completed에 word_count가 없으면 녹음 업로드·받아 적기를 이만큼 기다린 뒤 판정한다.
     stt_wait_s: float = 20.0

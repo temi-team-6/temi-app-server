@@ -21,6 +21,20 @@ from .models import Condition
 log = logging.getLogger(__name__)
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/interactions"
+LEGACY_API = "https://generativelanguage.googleapis.com/v1beta/models"
+# 받아 적기 전용 모델이 요청을 거절하면(모델 이름 오류, 형식 미지원 등) 예전처럼 일반 모델에 받아 적게 한다.
+LEGACY_MODEL = "gemini-flash-latest"
+# 문서에 없는 옛 이름을 .env에 적어 둔 경우를 위해 실제 이름으로 바꿔 준다.
+MODEL_ALIAS = {"gemini-transcribe-1": "gemini-3.5-transcribe"}
+LEGACY_RULE = (
+    "이 녹음을 들리는 그대로 한국어로 받아 적으세요. 말한 사람이 틀린 숫자나 말을 했어도 고치지 마세요. "
+    "숫자는 아라비아 숫자로, 단어나 숫자 사이는 쉼표로 구분하고, 받아 적은 내용만 출력하세요. "
+    "말소리가 없으면 아무것도 출력하지 마세요."
+)
+LEGACY_CONTEXT = {
+    Condition.ANIMALS: " 참고: 동물 이름을 말하는 과제입니다.",
+    Condition.COUNTDOWN: " 참고: 숫자를 거꾸로 세는 과제입니다.",
+}
 LANGUAGE = "ko-KR"
 MIME = {"mp4": "audio/m4a", "x-m4a": "audio/m4a", "mp3": "audio/mpeg", "x-wav": "audio/wav"}
 
@@ -44,7 +58,7 @@ def audio_mime(content_type: str | None) -> str:
 async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
     """녹음을 받아 적는다. (받아 적은 글, 쓴 모델)을 돌려준다.
 
-    LLM에 받아 적게 하지 않고 받아 적기 전용 모델(gemini-transcribe-1)을 쓴다. 더 빠르고, 기본 모드(verbatim)는
+    LLM에 받아 적게 하지 않고 받아 적기 전용 모델(gemini-3.5-transcribe)을 쓴다. 더 빠르고, 기본 모드(verbatim)는
     들리는 그대로 적어 틀린 숫자도 고치지 않는다. 동물 과제면 동물 이름을 인식 후보(custom_vocabulary)로 준다.
     사용량 제한(429)·혼잡(503)이면 구글이 알려 준 시간만큼 쉬고 다시 시도하되,
     전체 시간이 settings.stt_timeout_s를 넘으면 포기한다.
@@ -54,7 +68,7 @@ async def transcribe(audio: bytes, mime: str, condition: Condition | None = None
     config: dict[str, object] = {"language_codes": [LANGUAGE]}
     if condition == Condition.ANIMALS:
         config["custom_vocabulary"] = ANIMALS
-    model = settings.gemini_stt_model
+    model = MODEL_ALIAS.get(settings.gemini_stt_model, settings.gemini_stt_model)
     body = {
         "model": model,
         "input": [{"type": "audio", "data": base64.b64encode(audio).decode(), "mime_type": mime}],
@@ -76,10 +90,39 @@ async def transcribe(audio: bytes, mime: str, condition: Condition | None = None
                 await asyncio.sleep(delay)
                 continue
             if res.status_code != 200:
-                raise SttError(f"{res.status_code} {res.text[:200]}")
+                log.warning("STT model %s rejected (%s %s); falling back to %s",
+                            model, res.status_code, res.text[:200], LEGACY_MODEL)
+                return await _legacy(client, audio, mime, condition, headers, deadline)
             steps = res.json().get("steps") or []
             texts = [c.get("text", "") for s in steps for c in s.get("content") or [] if c.get("type") == "text"]
             return " ".join(texts).strip(), model
+
+
+async def _legacy(client: httpx.AsyncClient, audio: bytes, mime: str, condition: Condition | None,
+                  headers: dict[str, str], deadline: float) -> tuple[str, str]:
+    """일반 Gemini 모델에 프롬프트로 받아 적게 한다(전용 모델이 안 될 때만)."""
+    prompt = LEGACY_RULE + LEGACY_CONTEXT.get(condition, "") if condition else LEGACY_RULE
+    legacy_mime = "audio/mp4" if mime == "audio/m4a" else mime
+    body = {
+        "contents": [{"parts": [{"text": prompt},
+                                {"inlineData": {"mimeType": legacy_mime, "data": base64.b64encode(audio).decode()}}]}],
+        "generationConfig": {"temperature": 0},
+    }
+    while True:
+        try:
+            res = await client.post(f"{LEGACY_API}/{LEGACY_MODEL}:generateContent", json=body, headers=headers)
+        except httpx.HTTPError as e:
+            raise SttError(f"연결 실패: {type(e).__name__}") from e
+        if res.status_code in (429, 503):
+            delay = _retry_delay(res.text)
+            if time.monotonic() + delay > deadline:
+                raise SttError(f"사용량 제한({res.status_code})이 제때 풀리지 않음")
+            await asyncio.sleep(delay)
+            continue
+        if res.status_code != 200:
+            raise SttError(f"{res.status_code} {res.text[:200]}")
+        parts = (res.json().get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+        return " ".join(p.get("text", "") for p in parts).strip(), LEGACY_MODEL
 
 
 def _retry_delay(body: str) -> float:

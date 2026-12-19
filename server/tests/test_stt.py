@@ -266,3 +266,25 @@ async def test_short_speech_is_handled_like_speech_heard(
         assert res.status_code == 200
 
     assert heard == ["무릎이 좀 아파요"]  # Temi 목소리와 빈 녹음은 넘기지 않는다
+
+
+async def test_rejected_transcription_model_falls_back_to_general_model(gemini: Callable[..., list[dict]]) -> None:
+    legacy = httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "100, 97, 94"}]}}]})
+    replies = [httpx.Response(404, text='{"error": "model not found"}'), legacy]
+    bodies = gemini(lambda _: replies.pop(0))
+
+    text, model = await stt.transcribe(b"RIFF", "audio/wav", Condition.COUNTDOWN)
+
+    assert (text, model) == ("100, 97, 94", stt.LEGACY_MODEL)
+    assert "contents" in bodies[1]
+
+
+async def test_old_model_name_is_mapped_to_the_real_one(
+    gemini: Callable[..., list[dict]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "gemini_stt_model", "gemini-transcribe-1")
+    bodies = gemini(lambda _: gemini_reply("사자"))
+
+    await stt.transcribe(b"RIFF", "audio/wav")
+
+    assert bodies[0]["model"] == "gemini-3.5-transcribe"

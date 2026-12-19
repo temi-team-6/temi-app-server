@@ -25,6 +25,7 @@ from ..models import (
 )
 from ..protocol import (
     GameCompleted,
+    GameFailed,
     GameRequest,
     SafetyAlert,
     VideoCallResult,
@@ -37,6 +38,7 @@ log = logging.getLogger(__name__)
 
 GAME_NAMES = {GameType.WHACK: "두더지 잡기", GameType.STROOP: "색깔 맞히기", GameType.MEMORY: "그림 카드"}
 NO_CARD_SAY = "게임을 하려면 먼저 카드를 찍어 주세요."
+GAME_FAILED_SAY = "버튼 패드에 문제가 생겨서 게임은 여기서 마칠게요. 선생님께 알려 드릴게요."
 
 PAIN_WORDS = ("아파", "아퍼", "아프", "통증")
 SEVERE_WORDS = ("못 일어", "일어설 수가 없", "일어날 수가 없", "못 움직", "많이 아파")
@@ -331,3 +333,24 @@ class CareFlow(WalkFlow):
                 "game_done", "앉아서 하는 게임을 마쳤다. 수고를 칭찬하고 오늘 검사를 마친다. 점수는 말하지 않는다.",
                 "게임을 마쳤어요. 수고하셨어요.")})
             await self._finish(SessionStatus.COMPLETED, None)
+
+    async def _on_game_failed(self, m: GameFailed) -> None:
+        st = self.state
+        if st is None or st.mode != "game":
+            log.warning("ignored game.failed for game %s: no game running", m.game_id)
+            return
+        log.warning("game %s failed on the pi: %s", m.game_id, m.reason)
+        async with SessionLocal() as db:
+            game = await db.get(GameResult, m.game_id)
+            if game is not None and game.status == GameStatus.RUNNING:
+                game.status = GameStatus.ABORTED
+                game.raw = {"failed": m.reason}
+                game.completed_at = datetime.now(UTC)
+                await db.commit()
+        await self._temi("temi.say", {"text": GAME_FAILED_SAY})
+        await self._create_request(
+            st.resident_id, Role.STAFF, RequestKind.CHECK, Priority.NORMAL, "game_failed",
+            f"{st.resident_name}님 두더지 게임 중 버튼 패드에 문제가 생겨 게임을 마쳤습니다({m.reason}). "
+            "버튼 패드 연결을 확인해 주세요.",
+        )
+        await self._finish(SessionStatus.ABORTED, f"game_failed: {m.reason}"[:200])

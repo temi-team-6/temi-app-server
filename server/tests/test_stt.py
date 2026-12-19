@@ -101,12 +101,23 @@ async def test_dual_task_speech_goes_to_the_task_model_with_the_rule(gemini: Cal
 
     text, model = await stt.transcribe(b"RIFF", "audio/wav", Condition.COUNTDOWN)
 
-    assert (text, model) == ("91, 88, 84, 81", settings.gemini_task_model)
+    assert (text, model) == ("91, 88, 84, 81", settings.gemini_countdown_model)
     (path, body), = sent
-    assert path.endswith(f"/{settings.gemini_task_model}:generateContent")
+    assert path.endswith(f"/{settings.gemini_countdown_model}:generateContent")
     prompt, audio = body["contents"][0]["parts"]
     assert "고치지 마세요" in prompt["text"] and "숫자를 거꾸로" in prompt["text"]
     assert audio["inlineData"]["mimeType"] == "audio/wav"
+
+
+async def test_each_task_has_its_own_model(gemini: Callable[..., list], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "gemini_animals_model", "animal-model")
+    monkeypatch.setattr(settings, "gemini_countdown_model", "number-model")
+    sent = gemini(lambda r: task_reply("사자"))
+
+    await stt.transcribe(b"RIFF", "audio/wav", Condition.ANIMALS)
+    await stt.transcribe(b"RIFF", "audio/wav", Condition.COUNTDOWN)
+
+    assert [path.rsplit("/", 1)[1] for path, _ in sent] == ["animal-model:generateContent", "number-model:generateContent"]
 
 
 async def test_a_failing_task_model_falls_back_to_the_transcription_model(gemini: Callable[..., list]) -> None:
@@ -220,6 +231,55 @@ async def test_temi_asks_to_wait_while_the_transcript_is_slow(
 
     assert res.status_code == 200, res.text
     await trial_of(devices, "countdown")  # 받아 적기가 끝나자 다음 걷기로 넘어간다
+
+
+async def test_speech_for_a_trial_already_judged_is_refused_and_not_written(
+    devices: FakeDevices, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    monkeypatch.setattr(settings, "stt_wait_s", 0.05)  # 받아 적기를 기다리다 시간을 넘겨 녹음 없이 판정됐다
+    devices.walk = NO_COUNT_WALK
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
+    first = await trial_of(devices, "animals")
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")  # 단어 수 없이 판정됐다
+    calls: list[int] = []
+
+    async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
+        calls.append(1)
+        return "사자, 호랑이, 뱀, 여우", "fake-model"
+
+    monkeypatch.setattr(stt, "transcribe", transcribe)
+    res = await client.post(f"/api/trials/{first}/speech", content=b"RIFF", headers=PI)
+
+    assert res.status_code == 409 and calls == []
+    async with SessionLocal() as db:
+        trial = await db.get(Trial, first)
+    assert trial is not None and trial.transcript is None
+
+
+async def test_a_trial_judged_while_transcribing_keeps_its_judgment(
+    devices: FakeDevices, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    devices.walk = NO_COUNT_WALK
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
+    trial_id = await trial_of(devices, "animals")
+
+    async def transcribe(audio: bytes, mime: str, condition: Condition | None = None) -> tuple[str, str]:
+        async with SessionLocal() as db:  # 받아 적는 사이 서버가 시간을 넘겨 판정했다
+            trial = await db.get(Trial, trial_id)
+            assert trial is not None
+            trial.status, trial.invalid_reason = TrialStatus.INVALID, "task_not_engaged"
+            await db.commit()
+        return "사자, 호랑이, 뱀, 여우", "fake-model"
+
+    monkeypatch.setattr(stt, "transcribe", transcribe)
+    res = await client.post(f"/api/trials/{trial_id}/speech", content=b"RIFF", headers=PI)
+
+    assert res.status_code == 409
+    async with SessionLocal() as db:
+        trial = await db.get(Trial, trial_id)
+    assert trial is not None and trial.word_count is None and trial.status == TrialStatus.INVALID
 
 
 async def test_too_few_words_heard_retries_the_walk(

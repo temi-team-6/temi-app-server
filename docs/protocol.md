@@ -126,9 +126,9 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `POST /api/speech` | 검사 중 참가자가 짧게 말했을 때(통증 질문의 대답 등). 말한 덩어리마다 하나. 이중과제로 걷는 동안의 말은 위 걷기 녹음에 들어가므로 따로 보내지 않는다 | 받아 적어 `speech.heard`와 똑같이 처리(Temi 목소리 거르기 포함). 응답 `{text, model}` |
 
 - 인증: `Authorization: Bearer <Pi 토큰>`. 본문은 녹음 파일 그대로(멀티파트 아님), `Content-Type`에 형식(`audio/wav`, `audio/mp4`(m4a), `audio/mpeg`). 10MB까지.
-- 이중과제 걷기: Pi는 `trial.completed`에 **`speech_upload: true`**를 넣고 `word_count`는 **비워(null) 보내고** 녹음을 올린다. 서버는 받아 적기가 끝날 때까지 최대 60초(`STT_WAIT_S`) 판정을 기다리고(4초(`STT_WAIT_SAY_S`)가 지나면 Temi가 "말씀하신 내용을 확인하고 있어요. 잠시만 기다려 주세요."라고 말한다), 그 뒤 `word_count` < 3이면 `task_not_engaged`로 다시 걷게 한다. 업로드와 `trial.completed`는 어느 쪽이 먼저 와도 된다. 그 안에 못 받아 적으면 단어 수 없이 판정한다. 녹음은 `GEMINI_TASK_MODEL`(기본 `gemini-flash-latest`)에 받아 적게 하고, 실패하면 `GEMINI_STT_MODEL`(받아 적기 전용 모델)로 대신 받아 적는다.
+- 이중과제 걷기: Pi는 `trial.completed`에 **`speech_upload: true`**를 넣고 `word_count`는 **비워(null) 보내고** 녹음을 올린다. 서버는 받아 적기가 끝날 때까지 최대 60초(`STT_WAIT_S`) 판정을 기다리고(4초(`STT_WAIT_SAY_S`)가 지나면 Temi가 "말씀하신 내용을 확인하고 있어요. 잠시만 기다려 주세요."라고 말한다), 그 뒤 `word_count` < 3이면 `task_not_engaged`로 다시 걷게 한다. 업로드와 `trial.completed`는 어느 쪽이 먼저 와도 된다. 그 안에 못 받아 적으면 단어 수 없이 판정한다. 녹음은 과제별 모델(`GEMINI_ANIMALS_MODEL`, `GEMINI_COUNTDOWN_MODEL`, 둘 다 기본 `gemini-3.6-flash`)에 받아 적게 하고, 25초(`TASK_STT_TIMEOUT_S`) 안에 못 하면 `GEMINI_STT_MODEL`(받아 적기 전용 모델)로 대신 받아 적는다. 이미 판정이 끝난 trial(기다리는 시간을 넘김, 중단)의 녹음은 409로 거절하고, 받아 적는 사이 판정이 끝나면 결과를 쓰지 않는다. Pi는 녹음을 한 번만 올린다.
 - `speech_upload`가 없거나 false면(녹음을 올리지 않는 지금의 Pi) 기다리지 않고 지금처럼 판정한다. 그래서 이 기능을 머지해도 Pi를 바꾸기 전까지는 동작이 그대로다. Pi가 `word_count`를 채워 보내도 그 값을 쓰고 기다리지 않는다(트윈의 가상 Pi가 이 방식).
-- 채점: 동물은 서로 다른 동물 이름 수(반복은 한 번, '개·소·말' 같은 한 글자는 따로 떨어진 단어일 때만). 숫자 세기는 말한 숫자 개수가 `word_count`, 바로 앞에 말한 숫자에서 3을 뺀 값이 아닌 숫자 수가 `error_count`(녹음은 Temi가 "출발하세요"를 끝낸 곳부터라 세기 도중의 숫자로 시작한다. 첫 숫자는 100에서 3씩 뺀 숫자(100, 97, …, 91, …)면 맞음). 받아 적은 글은 검사 상세의 `transcript`로 볼 수 있다.
+- 채점: 동물은 서로 다른 동물 이름 수(반복은 한 번, '개·소·말' 같은 한 글자는 따로 떨어진 단어일 때만). 숫자 세기는 말한 숫자 개수가 `word_count`, 바로 앞에 말한 숫자에서 3을 뺀 값이 아닌 숫자 수가 `error_count`(참가자는 "말하기를 시작하세요"에 세기 시작하고 녹음은 출발 신호부터라 세기 도중의 숫자로 시작한다. 첫 숫자는 100에서 3씩 뺀 숫자(100, 97, …, 91, …)면 맞음). 받아 적은 글은 검사 상세의 `transcript`로 볼 수 있다.
 
 `trial.completed` payload:
 

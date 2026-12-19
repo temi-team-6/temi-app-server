@@ -52,6 +52,12 @@ def _letters(text: str) -> str:
     return re.sub(r"[\W_]+", "", text)
 
 
+def _pieces(line: str) -> list[str]:
+    """Temi 문장과, 그 문장을 문장 부호에서 나눈 조각들. Pi는 말이 끊긴 곳에서 잘라 올리므로 들은 말은 한 조각이다."""
+    parts = [_letters(p) for p in re.split(r"[.?!,。]", line)]
+    return [_letters(line), *(p for p in parts if p)]
+
+
 
 
 @dataclass
@@ -110,13 +116,11 @@ class AgentCore:
         since = self._clock() - ECHO_WINDOW_S
         recent = [line for said_at, line in self._temi_lines if said_at >= since]
         for line in recent + [line for _, line in self._speaking.values()]:
-            said = _letters(line)
-            if not said:
-                continue
-            if len(heard_letters) >= 4 and heard_letters in said:
-                return True
-            if SequenceMatcher(None, heard_letters, said).ratio() >= ECHO_SIMILARITY:
-                return True
+            for said in _pieces(line):
+                if len(heard_letters) >= 4 and heard_letters in said:
+                    return True
+                if SequenceMatcher(None, heard_letters, said).ratio() >= ECHO_SIMILARITY:
+                    return True
         return False
 
     def _temi_finished(self, say_id: str | None) -> None:

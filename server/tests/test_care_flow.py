@@ -59,6 +59,14 @@ async def test_temi_line_is_echo_until_a_while_after_temi_finished_saying_it(dev
         agent._clock = time.monotonic
 
 
+async def test_one_misheard_sentence_of_a_longer_temi_line_is_echo(devices: FakeDevices) -> None:
+    silent_temi()
+    await agent._temi("temi.say", {"text": "시작선에 서 주세요. 신호가 나면 평소 속도로 끝선까지 걸어가세요."})
+
+    assert agent._is_temi_echo("시작 전에 서 주세요.")
+    assert not agent._is_temi_echo("다리가 아파요")
+
+
 async def test_waiting_for_temi_to_be_quiet_needs_every_pending_line_finished(devices: FakeDevices) -> None:
     silent_temi()
     first = await agent._temi("temi.say", {"text": "네, 안녕하세요."})

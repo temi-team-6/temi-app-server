@@ -87,6 +87,8 @@ class SessionState:
     moving_to: str | None = None
     moved: asyncio.Event = field(default_factory=asyncio.Event)
     move_error: str | None = None
+    # 먼저 찾아간 방문에서 같은 질문을 물은 횟수(visit.py). 대답이 없으면 한 번 더 묻는다.
+    visit_asks: int = 0
 
 
 class AgentCore:
@@ -244,14 +246,20 @@ class AgentCore:
         st = self.state
         if st is None or not self._ai_on():
             return None
-        prompt = build_prompt(situation, actions, await self._ai_context(st))
+        decision, record = await self._ask_ai(point, situation, actions, await self._ai_context(st), st.session_id)
+        st.last_decision = record
+        return decision
+
+    async def _ask_ai(self, point: str, situation: str, actions: Mapping[str, str], ctx: Context,
+                      session_id: int | None) -> tuple[Decision | None, dict[str, Any]]:
+        """검사 밖에서도 부르는 판단(방문 판단). 판단과 이유는 트윈 상태판에 ai.decision으로 남는다."""
+        prompt = build_prompt(situation, actions, ctx)
         decision = accept(await llm.decide(SYSTEM, prompt, list(actions), timeout=settings.agent_ai_timeout_s), actions)
         record = {"point": point, "by": "ai" if decision else "rule", "situation": situation,
                   **(asdict(decision) if decision else {})}
-        st.last_decision = record
         log.info("AI decision %s by %s: %s", point, record["by"], {k: v for k, v in record.items() if k != "situation"})
-        await monitor.record("note", "ai", make("ai.decision", record, session_id=st.session_id))
-        return decision
+        await monitor.record("note", "ai", make("ai.decision", record, session_id=session_id))
+        return decision, record
 
     def _ai_on(self) -> bool:
         return settings.agent_ai_enabled and llm.available()
@@ -261,12 +269,15 @@ class AgentCore:
         decision = await self._decide(point, f"{situation} 규칙 대사라면: '{default}'", {"say": "말만 한다"})
         return decision.say if decision else default
 
-    async def _ai_context(self, st: SessionState) -> Context:
+    async def _recent_notes(self, resident_id: int) -> list[str]:
         async with SessionLocal() as db:
-            notes = list(await db.scalars(
-                select(Observation.text).where(Observation.resident_id == st.resident_id)
+            return list(await db.scalars(
+                select(Observation.text).where(Observation.resident_id == resident_id)
                 .order_by(Observation.id.desc()).limit(5)
             ))
+
+    async def _ai_context(self, st: SessionState) -> Context:
+        notes = await self._recent_notes(st.resident_id)
         now = f"단계 {st.mode}"
         if st.trial_condition is not None:
             now += f" · 조건 {st.trial_condition} {st.trial_attempt}회째" + (" · 측정 중" if st.trial_id else "")

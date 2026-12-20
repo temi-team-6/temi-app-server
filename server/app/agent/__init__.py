@@ -4,6 +4,7 @@
 - core.py: 세션 상태, 기기·앱 전송, 관찰 기록·요청 생성 등 공통 도구
 - walk.py: 보행 검사 진행과 기준선 비교
 - care.py: 검사 중 발화, 안전 신호, 영상통화, 게임
+- visit.py: 먼저 찾아가는 방문(언제 갈지 판단, 본인 확인, 검사 제안, 재방문 예약)
 - guardian.py: 앱 답변 처리와 보호자 답변 판단
 - ai.py: 검사 진행 AI의 프롬프트와 가드레일(판단 호출은 core.py의 _decide)
 """
@@ -22,6 +23,7 @@ from ..protocol import (
     GameFailed,
     GameRequest,
     GotoFailed,
+    PresenceResult,
     RfidScanned,
     SafetyAlert,
     SayDone,
@@ -47,7 +49,7 @@ class Agent(GuardianFlow):
         """트윈 상태판에 보여 줄 진행 중인 검사의 단계."""
         st = self.state
         if st is None:
-            return {"active": False}
+            return {"active": False, "visit": self.planner_snapshot()}
         if st.awaiting_say is not None and not st.said.is_set():
             waiting = "say_done"
         elif st.trial_id is not None and not st.ready.is_set():
@@ -69,6 +71,7 @@ class Agent(GuardianFlow):
             "waiting": waiting,
             "call_queue": [name for _, name in st.call_queue],
             "ai_decision": st.last_decision,
+            "visit": self.planner_snapshot(),
         }
 
     async def abort_session(self, reason: str) -> None:
@@ -121,6 +124,8 @@ class Agent(GuardianFlow):
             case GotoFailed():
                 log.warning("temi failed to reach %s: %s", payload.location, payload.reason)
                 self._on_goto_failed(payload.location, payload.reason)
+            case PresenceResult():
+                self._on_presence(payload)
             case TrialProgress():
                 pass
         await monitor.broadcast()

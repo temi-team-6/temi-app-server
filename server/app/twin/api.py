@@ -51,6 +51,11 @@ class GotoIn(BaseModel):
     location: str = Field(min_length=1)
 
 
+class VisitSettingsIn(BaseModel):
+    revisit_minutes: float | None = None
+    auto_visit: bool | None = None
+
+
 async def _guard(action: Any) -> dict[str, Any]:
     try:
         await action
@@ -92,6 +97,21 @@ async def call(body: CallIn) -> dict[str, Any]:
 @router.post("/temi/goto")
 async def goto(body: GotoIn) -> dict[str, Any]:
     return await _guard(twin.goto(body.location))
+
+
+@router.post("/visits/judge")
+async def judge_visit() -> dict[str, Any]:
+    return await _guard(twin.judge_visit())
+
+
+@router.put("/visits/settings")
+async def visit_settings(body: VisitSettingsIn) -> dict[str, Any]:
+    return await _guard(twin.set_visit_settings(body.revisit_minutes, body.auto_visit))
+
+
+@router.delete("/visits/{plan_id}")
+async def cancel_visit(plan_id: int) -> dict[str, Any]:
+    return await _guard(twin.cancel_visit(plan_id))
 
 
 @router.post("/pi/rfid")

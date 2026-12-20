@@ -17,7 +17,7 @@ from ..models import (
 )
 from ..protocol import make
 from ..schemas import request_out
-from .care import CareFlow
+from .visit import VisitFlow
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def answer_kind_by_keywords(answer: str) -> str | None:
     return None
 
 
-class GuardianFlow(CareFlow):
+class GuardianFlow(VisitFlow):
     async def answer_request(self, request_id: int, answer: str, user: User) -> AgentRequest:
         async with SessionLocal() as db:
             req = await db.get(AgentRequest, request_id)

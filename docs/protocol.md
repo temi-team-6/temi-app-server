@@ -102,6 +102,8 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `trial.abort` | `{trial_id, reason}` | 측정을 취소한다. 결과를 보내지 않는다 |
 | `game.start` | `{game_id, game_type, level}` | LED 버튼 패드 게임을 시작한다(`whack`만) |
 | `game.abort` | `{}` | 게임을 중단한다 |
+| `listen.start` | `{seconds}` | 먼저 찾아간 방문에서 Temi가 물었다. 검사 밖이라도 그 시간 동안 마이크로 듣고 `speech.heard`로 보낸다(5-1장) |
+| `presence.check` | `{request_id}` | 카메라에 지금 보이는 사람 수를 `presence.result`로 답한다. 측정 중이거나 프레임이 없으면 `persons: null` |
 
 ### Pi → 서버
 
@@ -114,6 +116,7 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `game.completed` | `{game_id, rt_ms[], correct[], raw?}` | 버튼 패드 게임(두더지 잡기)이 끝났을 때. 두 배열 길이는 같아야 한다 |
 | `game.failed` | `{game_id, reason}` | 버튼 패드 게임을 끝내지 못했을 때(Arduino 응답 없음, 오류, 연결 끊김, 시간 초과). 서버는 Temi로 안내하고 요양사 확인 요청(`game_failed`)을 만든 뒤 검사를 중단한다 |
 | `safety.alert` | `{kind, detail?}` | 주저앉음 등 안전 신호. `kind`: `fall` |
+| `presence.result` | `{request_id, persons}` | `presence.check`에 대한 답. 서버는 8초(`PRESENCE_TIMEOUT_S`) 안에 오지 않으면 확인 없이 말을 건다 |
 | `speech.heard` | `{text}` | 검사가 진행 중일 때 Pi 마이크로 들은 참가자 발화를 받아 적은 글자. 말한 덩어리마다 하나. Pi가 Temi 위에 있어 Temi 목소리도 들어가므로, 서버는 최근 15초 안에 Temi가 한 문장과 거의 같은 글자(글자만 비교해 60% 이상 같거나, 4글자 이상이 그 문장에 그대로 들어 있음)는 버린다. Pi는 걸러 보내지 않아도 된다. **Pi가 직접 받아 적지 않을 때는 녹음을 `POST /api/speech`로 올린다**(아래 "음성 업로드") |
 
 #### 음성 업로드 (Pi는 녹음만, 받아 적기는 서버)
@@ -249,6 +252,27 @@ trial.completed ─▶ 유효 판정
 | 거부("하기 싫어") | 검사를 끝내고 요양사에게 확인 요청(`topic: refused`)을 보낸다. AI는 먼저 그만할지 되물을 수 있다(답에 따라 멈춘 걷기를 다시 잰다). 거부로 끝낼 때는 항상 요양사에게 알린다 |
 
 `safety.alert`는 발화와 관계없이 즉시 측정 취소, 요양사 긴급 알림, 영상통화로 이어진다.
+
+## 5-1. 먼저 찾아가는 방문
+
+에이전트가 스스로 어르신을 찾아가 검사를 권한다(`app/agent/visit.py`). 찾아갈 자리는 어르신의 `visit_location`(Temi 저장 위치, A님은 `test_spot`)이고, 없는 분은 찾아가지 않는다.
+
+```text
+방문 판단(예약 시각 도래=규칙, 그 밖에는 AI가 기록을 보고 지금 갈지·이유)
+ ├─ temi.goto (visit_location) ──▶ 도착(못 가면 요양사 확인 요청, 끝)
+ ├─ presence.check ──▶ Pi ── presence.result (0명이면 재방문 예약, 끝)
+ ├─ temi.ask "성함을 말씀해 주시거나 카드를 대 주시겠어요?" + listen.start
+ │    이름(AI 판단) 또는 그 분 카드(rfid.scanned) → 확인됨 / 다른 분 카드 → 그 분 카드를 부탁
+ ├─ temi.ask "같이 걸기 검사를 해볼까요?" + listen.start
+ │    수락 → 보행 검사(5장, 같은 세션) / 나중에 → 재방문 예약 / 게임 / 거부 → 요양사 알림 / 통증 → 통증 확인
+ └─ 대답 없음(25초, VISIT_REPLY_S) → 한 번 더 묻고, 그래도 없으면 재방문 예약
+```
+
+- 계기: 서버가 30초마다 예약을 확인하고, 자동 판단을 켜면 30분(`VISIT_JUDGE_MIN`)마다 갈지 판단한다. 트윈의 "지금 방문 판단"은 바로 판단한다. AI 판단이 없으면 오늘 아직 걸기 검사를 하지 않았을 때 간다.
+- 가드레일(규칙): 다른 검사 중, Temi 끊김, 방문 시간(`VISIT_HOURS`, 기본 9-20) 밖이면 가지 않고 예약은 둔다. 하루 상한(`VISIT_MAX_PER_DAY`, 기본 6, 재방문 포함)을 넘으면 예약을 취소한다. 통증 키워드는 AI가 넘길 수 없고, 안전 신호는 검사 때와 같다. "N분 뒤에 다시 올게요"는 예약을 잡은 뒤 시스템이 덧붙인다(AI는 약속하지 못한다).
+- 재방문 간격(기본 3분, 1~240분)과 자동 판단 켜기는 트윈에서 바꾸고 DB(`agent_settings`)에 남는다. 예약은 `visit_plans`에 남아 서버를 다시 띄워도 지킨다.
+- 방문도 검사 세션 하나로 연다. 수락하면 같은 세션이 보행 검사가 되고 요양사 앱에 `session.started`를 그때 보낸다. 수락하지 않으면 중단으로 끝나고 `end_reason`은 `visit_later`, `visit_no_reply`, `visit_absent`, `visit_wrong_person`, `visit_move_failed`, `refused` 중 하나다. 찾아간 이유와 결과는 관찰 기록에 남는다.
+- 트윈 API(요양사, `TWIN_ENABLED`): `POST /api/twin/visits/judge`, `PUT /api/twin/visits/settings {revisit_minutes?, auto_visit?}`, `DELETE /api/twin/visits/{id}`(예약 취소). 상태판의 `agent.visit`에 설정, 예정된 방문, 마지막 판단이 담긴다.
 
 ## 6. REST API 요약
 

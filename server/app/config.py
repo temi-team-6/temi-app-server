@@ -48,6 +48,19 @@ class Settings(BaseSettings):
     stt_wait_s: float = 60.0
     # 그동안 이만큼 지나도 결과가 없으면 Temi가 잠시 기다려 달라고 말한다.
     stt_wait_say_s: float = 4.0
+    # 먼저 찾아가는 방문(app/agent/visit.py). 재방문 간격과 자동 방문 켜기는 트윈에서 바꾼다(DB agent_settings).
+    # 예약된 방문과 자동 판단을 이만큼마다 확인한다.
+    visit_check_s: float = 30.0
+    # 자동 방문을 켜면 예약이 없어도 이만큼마다 찾아갈지 판단한다.
+    visit_judge_min: float = 30.0
+    # 이 시각(시, timezone 기준) 안에서만 찾아간다. 밤에는 가지 않는다.
+    visit_hours: str = "9-20"
+    # 어르신 한 분을 하루에 찾아가는 최대 횟수(재방문 포함).
+    visit_max_per_day: int = 6
+    # 묻고 나서 대답을 기다리는 시간(Temi가 묻는 시간 포함). 넘기면 한 번 더 묻고, 그래도 없으면 재방문을 예약한다.
+    visit_reply_s: float = 25.0
+    # 도착한 뒤 Pi 카메라가 자리에 사람이 있는지 알려 주길 기다리는 시간. 답이 없으면 확인 없이 말을 건다.
+    presence_timeout_s: float = 8.0
     # 트윈의 가상 기기·시나리오 제어(/api/twin). 상태판 보기(/ws/monitor)는 꺼도 된다. 시연 당일에는 끈다.
     twin_enabled: bool = False
 

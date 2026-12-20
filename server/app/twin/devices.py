@@ -85,6 +85,8 @@ class VirtualDevices:
         self.walk: Mapping[str, Message | list[Message]] | None = None
         self.call_answers: list[bool] = []
         self.game_result: Message | None = None
+        # presence.check에 답할 화면 속 사람 수(먼저 찾아간 자리). 0이면 자리에 없다.
+        self.presence: int | None = 1
         self.temi = VirtualSocket(self._temi_frame)
         self.pi = VirtualSocket(self._pi_frame)
         self._conditions: dict[int, str] = {}
@@ -169,6 +171,8 @@ class VirtualDevices:
                 self.start_walk(payload["trial_id"], result)
             case "game.start" if self.game_result is not None:
                 self._emit(4.0, "pi", "game.completed", {"game_id": payload["game_id"], **self.game_result})
+            case "presence.check":
+                self._emit(0.5, "pi", "presence.result", {"request_id": payload["request_id"], "persons": self.presence})
 
     def start_walk(self, trial_id: int, result: Message) -> bool:
         """trial_id를 result대로 걷는다. 그 trial을 이미 걷고 있으면 False."""

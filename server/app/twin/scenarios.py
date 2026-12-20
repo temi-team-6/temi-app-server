@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from ..agent import agent
 from ..db import SessionLocal
-from ..models import AgentRequest, RequestStatus, Role, User
+from ..models import AgentRequest, RequestStatus, Resident, Role, User
 from .devices import GAME_RESULT, GOOD_WALK, SLOW_ANIMALS, SLOW_DUAL_WALK, Message, VirtualDevices
 from .monitor import monitor
 
@@ -149,6 +149,48 @@ async def guardian_sleep(_: Ctx) -> None:
         raise LookupError("guardian_b에게 대기 중인 질문이 없습니다. '기준 초과' 시나리오를 먼저 실행하세요.")
 
 
+async def _visit(ctx: Ctx, reason: str) -> int:
+    """A님을 바로 찾아가게 하고, 도착해 처음 묻는 말(본인 확인)을 기다린다. 그 뒤의 기록 위치를 돌려준다."""
+    async with SessionLocal() as db:
+        resident = await db.scalar(select(Resident).where(Resident.name == "A"))
+    if resident is None or resident.visit_location is None:
+        raise LookupError("찾아갈 자리(visit_location)가 정해진 A님이 없습니다.")
+    mark = monitor.mark()
+    await agent.visit_now(resident.id, reason)
+    if agent.state is None:
+        raise LookupError(f"지금은 찾아갈 수 없습니다: {agent._blocked() or '하루 방문 상한'}")
+    return mark
+
+
+async def visit_accept(ctx: Ctx) -> None:
+    ctx.devices.walk = GOOD_WALK
+    mark = await _visit(ctx, "트윈 시나리오: 오늘 아직 걸기 검사를 하지 않았다.")
+    who = await ctx.until("temi", "temi.ask", mark)
+    after = monitor.mark()
+    await ctx.say("네, 제가 A예요", reply_to=who["id"])
+    offer = await ctx.until("temi", "temi.ask", after)
+    after = monitor.mark()
+    await ctx.say("네, 할게요", reply_to=offer["id"])
+    await ctx.until_idle(after)
+
+
+async def visit_later(ctx: Ctx) -> None:
+    mark = await _visit(ctx, "트윈 시나리오: 오늘 아직 걸기 검사를 하지 않았다.")
+    await ctx.until("temi", "temi.ask", mark)
+    after = monitor.mark()
+    await ctx.scan("A")  # 본인 확인을 카드로
+    offer = await ctx.until("temi", "temi.ask", after)
+    after = monitor.mark()
+    await ctx.say("지금은 좀 피곤해요. 이따가 할게요", reply_to=offer["id"])
+    await ctx.until_idle(after)
+
+
+async def visit_absent(ctx: Ctx) -> None:
+    ctx.devices.presence = 0
+    mark = await _visit(ctx, "트윈 시나리오: 오늘 아직 걸기 검사를 하지 않았다.")
+    await ctx.until_idle(mark)
+
+
 async def guardian_decline(_: Ctx) -> None:
     if not await answer_pending("guardian_b", "요즘 길을 자주 헤매세요"):
         raise LookupError("guardian_b에게 대기 중인 질문이 없습니다. '기준 초과' 시나리오를 먼저 실행하세요.")
@@ -178,6 +220,11 @@ SCENARIOS: dict[str, Scenario] = {s.id: s for s in [
              pain_severe),
     Scenario("fall", "주저앉음 감지", "안전 신호 → 긴급 알림 → 첫 요양사가 통화 받음", PI, fall),
     Scenario("refuse", "참여 거부", "\"오늘은 하기 싫어\" → 검사 종료", PI, refuse),
+    Scenario("visit_accept", "먼저 찾아가 검사", "A님 자리로 가서 성함으로 본인 확인 → 검사 수락 → 걸기 검사", PI,
+             visit_accept),
+    Scenario("visit_later", "먼저 찾아감 → 나중에", "카드로 본인 확인 → \"이따가 할게요\" → 재방문 예약", PI,
+             visit_later),
+    Scenario("visit_absent", "먼저 찾아감 → 자리에 없음", "카메라에 아무도 없음 → 재방문 예약", PI, visit_absent),
     Scenario("guardian_sleep", "보호자 답: 잠을 못 잠", "guardian_b의 대기 질문에 답 → 일시적 변화로 기록", NONE,
              guardian_sleep),
     Scenario("guardian_decline", "보호자 답: 길을 헤맴", "guardian_b의 대기 질문에 답 → 요양사에게 상담 안내 요청", NONE,

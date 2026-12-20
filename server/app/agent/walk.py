@@ -135,8 +135,11 @@ class WalkFlow(AgentCore):
                 return
         await self._start_trial(WALK_PLAN[0], attempt=1)
 
-    async def _open_session(self, resident_id: int, *, synthetic: bool) -> Resident:
-        """진행 중인 검사가 있으면 닫고 새 검사(세션)를 연다. 무엇을 할지는 부른 쪽이 정한다."""
+    async def _open_session(self, resident_id: int, *, synthetic: bool, announce: bool = True) -> Resident:
+        """진행 중인 검사가 있으면 닫고 새 검사(세션)를 연다. 무엇을 할지는 부른 쪽이 정한다.
+
+        먼저 찾아간 방문(visit.py)은 어르신이 검사를 받아들인 뒤에 알린다(announce=False, _announce_session).
+        """
         async with SessionLocal() as db:
             resident = await db.get(Resident, resident_id)
             if resident is None:
@@ -148,10 +151,15 @@ class WalkFlow(AgentCore):
             db.add(session)
             await db.commit()
             self.state = SessionState(session.id, resident.id, resident.name)
-        # 요양사 앱에 "○○님이 검사를 시작했어요" 알림을 띄우게 한다. 보호자에게는 보내지 않는다(끝난 결과만 받는다).
-        await hub.send_apps(make("session.started", {"resident_id": resident.id, "session_id": session.id}),
-                            role=Role.STAFF)
+        if announce:
+            await self._announce_session()
         return resident
+
+    async def _announce_session(self) -> None:
+        # 요양사 앱에 "○○님이 검사를 시작했어요" 알림을 띄우게 한다. 보호자에게는 보내지 않는다(끝난 결과만 받는다).
+        st = self._require_state()
+        await hub.send_apps(make("session.started", {"resident_id": st.resident_id, "session_id": st.session_id}),
+                            role=Role.STAFF)
 
     async def _on_rfid(self, tag: str) -> None:
         async with SessionLocal() as db:

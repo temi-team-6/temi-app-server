@@ -157,6 +157,22 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
         <button type="button" data-device="pi" aria-pressed="false">가상 Pi</button>
       </div>
     </section>
+    <section aria-labelledby="visitTitle">
+      <h2 id="visitTitle">먼저 찾아가기</h2>
+      <div class="stack" style="gap:10px">
+        <div class="row">
+          <button type="button" class="primary" id="visitJudge">지금 방문 판단</button>
+          <label class="row" style="gap:6px"><input type="checkbox" id="visitAuto"> 자동 판단</label>
+        </div>
+        <form class="row" id="visitForm">
+          <label for="visitMinutes">재방문 간격</label>
+          <input id="visitMinutes" type="number" min="1" max="240" step="1" style="width:80px" inputmode="numeric"> 분
+          <button type="submit">저장</button>
+        </form>
+        <p class="empty" id="visitJudgment">아직 방문 판단 없음</p>
+        <ul class="requests" id="visitPlans"></ul>
+      </div>
+    </section>
     <section id="manualPanel">
       <h2>직접 조작</h2>
       <div class="stack" style="gap:10px">
@@ -258,7 +274,8 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SLOTS = { "보행_측정": [320, 250], "보행_시작": [70, 90], "보행_끝": [570, 90] };
+// test_spot은 A님 자리(먼저 찾아가는 방문의 목적지, seed의 visit_location)
+const SLOTS = { "보행_측정": [320, 250], "보행_시작": [70, 90], "보행_끝": [570, 90], "test_spot": [52, 250] };
 const PHASE_SHORT = { approaching: "시작선으로", ready: "출발 대기", walking: "걷는 중", done: "도착", aborted: "측정 취소" };
 let voices = {}, voiceOn = false, voiceQueue = [], voicePlaying = false, actionError = "";
 fetch("../voice/manifest.json").then((r) => r.ok ? r.json() : {}).then((m) => { voices = m; });
@@ -279,7 +296,9 @@ function speakTemi(entry) {
 }
 const COURSE = { x0: 120, x1: 520, y: 170, meters: 4 };
 const CONDITION = { single: "그냥 걷기", animals: "동물 이름 말하며", countdown: "숫자 거꾸로 세며" };
-const MODE = { walk: "보행 검사", pain_check: "통증 확인", confirm_stop: "그만할지 확인", video_call: "영상통화", game: "게임" };
+const MODE = { walk: "보행 검사", pain_check: "통증 확인", confirm_stop: "그만할지 확인", video_call: "영상통화", game: "게임",
+  moving: "검사 자리로 이동", visit_moving: "찾아가는 중", visit_identity: "본인 확인", visit_offer: "검사 제안" };
+const TRIGGER = { auto: "자동", twin: "트윈 버튼", plan: "예약 시각" };
 const PHASE = { approaching: "시작선으로 이동", ready: "시작선 앞", walking: "걷는 중", done: "도착", aborted: "측정 취소" };
 let token = sessionStorage.getItem("twinToken");
 let ws = null, pingTimer = null, entries = [], twinEnabled = false;
@@ -344,7 +363,7 @@ async function refreshStatus() {
     twinEnabled = false; $("twinOff").classList.remove("hidden");
     renderScenarios({ scenarios: [], running: null });
   }
-  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameStart,#gameDone,#stop,#speechForm button,#gotoForm button,#gotoSpots button")
+  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameStart,#gameDone,#stop,#speechForm button,#gotoForm button,#gotoSpots button,#visitJudge,#visitAuto,#visitForm button,#visitPlans button")
     .forEach((b) => { b.disabled = !twinEnabled; });
 }
 
@@ -431,6 +450,33 @@ $("gotoForm").onsubmit = (e) => {
   if (location) goto(location);
 };
 $("fall").onclick = () => act(() => api("/api/twin/pi/fall", { method: "POST" }));
+$("visitJudge").onclick = () => act(() => api("/api/twin/visits/judge", { method: "POST" }));
+$("visitAuto").onchange = (e) => act(() => api("/api/twin/visits/settings", { method: "PUT", body: JSON.stringify({ auto_visit: e.target.checked }) }));
+$("visitForm").onsubmit = (e) => {
+  e.preventDefault();
+  const minutes = Number($("visitMinutes").value);
+  if (minutes > 0) act(() => api("/api/twin/visits/settings", { method: "PUT", body: JSON.stringify({ revisit_minutes: minutes }) }));
+};
+// 방문 설정·예약·판단은 상태판 메시지(agent.visit)로 온다. 입력 중인 간격은 덮어쓰지 않는다.
+function renderVisit(visit) {
+  if (!visit) return;
+  $("visitAuto").checked = !!visit.auto_visit;
+  if (document.activeElement !== $("visitMinutes")) $("visitMinutes").value = visit.revisit_minutes;
+  const j = visit.last_judgment;
+  $("visitJudgment").textContent = j
+    ? `${new Date(j.at).toLocaleTimeString()} ${TRIGGER[j.trigger] || j.trigger} 판단(${j.by === "ai" ? "AI" : "규칙"}): ${j.resident_name ? `${j.resident_name}님 ` : ""}${j.action === "visit_now" ? "지금 찾아감" : "기다림"} · ${j.reason}`
+    : "아직 방문 판단 없음";
+  const list = $("visitPlans"); list.replaceChildren();
+  for (const p of visit.plans) {
+    const li = document.createElement("li"), meta = document.createElement("div"), why = document.createElement("div");
+    meta.className = "meta"; meta.textContent = `${new Date(p.due_at).toLocaleTimeString()} ${p.resident_name}님 방문 예정`;
+    why.className = "why"; why.textContent = p.reason;
+    const cancel = document.createElement("button");
+    cancel.type = "button"; cancel.textContent = "예약 취소"; cancel.disabled = !twinEnabled;
+    cancel.onclick = () => act(() => api(`/api/twin/visits/${p.id}`, { method: "DELETE" }));
+    li.append(meta, why, cancel); list.append(li);
+  }
+}
 $("gameStart").onclick = () => act(() => api("/api/twin/temi/game", { method: "POST", body: JSON.stringify({ game_type: "whack" }) }));
 $("gameDone").onclick = () => act(() => api("/api/twin/pi/game", { method: "POST" }));
 $("stop").onclick = () => act(() => api("/api/twin/stop", { method: "POST" }));
@@ -470,6 +516,7 @@ function render(msg) {
     $("chipApps").textContent = `앱 ${devices.apps}`;
     document.querySelectorAll("[data-device]").forEach((b) => { b.setAttribute("aria-pressed", String(devices[b.dataset.device] === "virtual")); });
   }
+  renderVisit(agent?.visit);
   if (msg.kind !== "hello" && twinEnabled) refreshStatusSoon();
   if (!world) return;
   const [tx, ty] = slot(world.temi.location);

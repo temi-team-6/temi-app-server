@@ -192,3 +192,23 @@ async def test_temi_game_button_after_a_card_runs_whack_on_the_virtual_pi(fresh_
     await twin.devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
     assert start["payload"]["game_type"] == "whack" and agent.state is None
     await twin.stop()
+
+
+async def test_twin_api_judges_visits_and_changes_the_revisit_interval(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "twin_enabled", True)
+    staff = await login(client, "staff1")
+
+    saved = await client.put("/api/twin/visits/settings", json={"revisit_minutes": 5}, headers=staff)
+    rejected = await client.put("/api/twin/visits/settings", json={"revisit_minutes": 0}, headers=staff)
+    judged = await client.post("/api/twin/visits/judge", headers=staff)
+    missing = await client.delete("/api/twin/visits/999", headers=staff)
+    guardian = await client.post("/api/twin/visits/judge", headers=await login(client, "guardian_a"))
+
+    assert saved.status_code == 200 and agent.visit_settings["revisit_minutes"] == 5
+    assert rejected.status_code == 409
+    assert judged.status_code == 200 and agent.last_visit_judgment is not None
+    assert agent.last_visit_judgment["action"] == "wait" and "Temi" in agent.last_visit_judgment["reason"]
+    assert missing.status_code == 409
+    assert guardian.status_code == 403

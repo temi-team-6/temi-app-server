@@ -50,6 +50,17 @@ RETRY_SAY = {
     "early_start": "출발 신호를 듣고 걸어 주세요.",
     "interrupted": "다시 처음부터 해볼게요.",
 }
+# 관찰 기록은 보호자·요양사 앱에 그대로 보이므로 내부 코드(영어) 대신 쉬운 말로 적는다.
+INVALID_LABEL = {
+    "stopped": "중간에 멈추셔서",
+    "out_of_frame": "카메라 밖으로 벗어나셔서",
+    "multiple_persons": "다른 분이 함께 찍혀서",
+    "task_not_engaged": "말씀이 들리지 않아서",
+    "no_measurement": "측정이 되지 않아서",
+    "no_person": "시작선에서 모습이 보이지 않아서",
+    "early_start": "출발 신호 전에 걸으셔서",
+    "interrupted": "중간에 끊겨서",
+}
 MOVE_SAY = "측정하는 자리로 갈게요. 천천히 따라와 주세요."
 MOVE_FAILED_SAY = "측정하는 자리로 가지 못했어요. 선생님께 알릴게요."
 DUAL_LABEL = {Condition.ANIMALS: "동물 이름 말하며 걷기", Condition.COUNTDOWN: "숫자 거꾸로 세며 걷기"}
@@ -112,7 +123,8 @@ class WalkFlow(AgentCore):
             failure = await self._goto(location)
             if failure is not None:
                 await self._observe(st.resident_id, ObservationSource.AGENT,
-                                    f"검사 자리({location})로 이동하지 못해 검사를 시작하지 않음({failure}).")
+                                    "검사 자리로 이동하지 못해 검사를 시작하지 않았어요.",
+                                    data={"location": location, "failure": failure})
                 await self._temi("temi.say", {"text": MOVE_FAILED_SAY})
                 await self._create_request(
                     st.resident_id, Role.STAFF, RequestKind.CHECK, Priority.NORMAL, "move_failed",
@@ -279,9 +291,11 @@ class WalkFlow(AgentCore):
             await self._temi("temi.say", {"text": decision.say if decision else RETRY_SAY[reason] + " 다시 해볼게요."})
             await self._start_trial(condition, attempt + 1)
             return
-        why = f" AI 판단: {decision.reason}" if decision else ""
+        why = INVALID_LABEL.get(reason, "측정이 제대로 되지 않아서")
         await self._observe(st.resident_id, ObservationSource.AGENT,
-                            f"{condition.value} 조건 측정이 {attempt}회 무효({reason})여서 건너뜀.{why}")
+                            f"{CONDITION_LABEL[condition]}를 {attempt}번 재 봤지만 {why} 오늘은 건너뛰었어요.",
+                            data={"condition": condition.value, "reason": reason, "attempts": attempt,
+                                  "ai_reason": decision.reason if decision else None})
         await self._temi("temi.say", {"text": decision.say if decision else "이 걷기는 오늘 건너뛸게요."})
         await self._next_condition()
 

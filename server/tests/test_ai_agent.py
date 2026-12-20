@@ -147,7 +147,9 @@ async def test_ai_can_skip_an_invalid_walk(devices: FakeDevices, monkeypatch: py
     assert nxt["payload"]["attempt"] == 1
     async with SessionLocal() as db:
         notes = list(await db.scalars(select(Observation.text)))
-    assert any("건너뜀" in n and "AI 판단" in n for n in notes)
+    note = next(n for n in notes if "건너뛰었어요" in n)
+    assert note == "그냥 걷기를 1번 재 봤지만 중간에 멈추셔서 오늘은 건너뛰었어요."
+    assert not any(word in note for word in ("single", "stopped", "AI 판단"))
 
 
 async def test_slow_ai_does_not_hold_back_a_safety_alert(devices: FakeDevices,

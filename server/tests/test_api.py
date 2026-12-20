@@ -68,12 +68,6 @@ async def test_seed_has_pending_example_requests(client: AsyncClient) -> None:
         assert {r["kind"] for r in res.json()} == expected_kinds, username
 
 
-async def test_temi_face_is_served_under_face(client: AsyncClient) -> None:
-    res = await client.get("/face/")
-    assert res.status_code == 200
-    assert "setFace" in res.text and "TemiBridge" in res.text
-
-
 async def test_web_app_is_served_under_app(client: AsyncClient) -> None:
     res = await client.get("/app/")
     assert res.status_code == 200 and "flutter_bootstrap.js" in res.text

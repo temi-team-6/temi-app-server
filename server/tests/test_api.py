@@ -1,6 +1,7 @@
 from httpx import AsyncClient
 
 from app.config import settings
+from app.twin.monitor import monitor
 
 from .conftest import get_user, login
 from .fakes import FakeDevices, connect_app
@@ -37,6 +38,17 @@ async def test_goto_failed_is_accepted_from_temi(devices: FakeDevices) -> None:
     await devices.send("temi", "temi.goto_failed", {"location": "보행_시작", "reason": "obstacle"})
 
     assert devices.temi.of_type("error") == []
+    assert monitor.world["temi"]["goto_error"] == "보행_시작: obstacle"  # 트윈에 이동 실패로 보인다
+
+
+async def test_temi_heartbeat_reports_its_saved_locations(client: AsyncClient) -> None:
+    beat = {"hostname": "temi", "ips": ["172.17.70.121"], "locations": ["보행_측정", "home base"]}
+
+    sent = await client.post("/api/devices/heartbeat", json=beat, headers={"Authorization": f"Bearer {settings.temi_token}"})
+    staff = await client.get("/api/devices", headers=await login(client, "staff1"))
+
+    assert sent.status_code == 200
+    assert staff.json()["heartbeats"]["temi"]["locations"] == ["보행_측정", "home base"]
 
 
 async def test_pi_heartbeat_shows_its_address_to_staff_only(client: AsyncClient) -> None:

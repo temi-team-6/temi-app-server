@@ -73,6 +73,7 @@ class HeartbeatIn(BaseModel):
     ssid: str | None = None
     battery_percent: int | None = None
     charging: bool | None = None
+    locations: list[str] | None = None  # Temi에 저장된 위치 이름(Temi 앱만 보냄). 트윈의 이동 버튼이 된다
 
 
 class StartSessionIn(BaseModel):

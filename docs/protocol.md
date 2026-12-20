@@ -267,7 +267,7 @@ trial.completed ─▶ 유효 판정
 | GET | `/api/residents/{id}/chat` | 내 계정의 챗봇 대화(오래된 순). 항목 `{id, role: user\|assistant, text, mock, created_at}`. 다른 계정의 대화는 보이지 않는다 |
 | POST | `/api/trials/{id}/speech` | Pi 전용. 이중과제 걷기 녹음 업로드 → 받아 적기·채점(4장 "음성 업로드") |
 | POST | `/api/speech` | Pi 전용. 검사 중 짧은 말 녹음 업로드 → 받아 적어 `speech.heard`로 처리 |
-| POST | `/api/devices/heartbeat` | 기기 토큰. `{hostname, ips, ssid?, battery_percent?, charging?}`(배터리는 Temi 본체, Temi 앱만 보냄). 학교 망은 기기끼리 서로 보이지 않고 DHCP라, 기기가 자기 내부 IP를 알린다(Pi는 부팅 뒤, Temi 앱은 켜져 있는 동안 1분마다. Temi는 adb 주소로 쓴다). 서버 메모리에만 둠다 |
+| POST | `/api/devices/heartbeat` | 기기 토큰. `{hostname, ips, ssid?, battery_percent?, charging?, locations?}`(배터리는 Temi 본체, `locations`는 Temi에 저장된 위치 이름으로 트윈의 이동 버튼이 된다. 둘 다 Temi 앱만 보냄). 학교 망은 기기끼리 서로 보이지 않고 DHCP라, 기기가 자기 내부 IP를 알린다(Pi는 부팅 뒤, Temi 앱은 켜져 있는 동안 1분마다. Temi는 adb 주소로 쓴다). 서버 메모리에만 둠다 |
 | GET | `/api/devices` | 요양사 전용. 기기별 연결(`real`·`virtual`·`offline`), 앱 연결 수, 마지막 heartbeat(`{hostname, ips, ssid, at}`). 트윈에는 'Temi 앱'·'Pi 프로그램'(/ws/device 연결)과 따로 'Temi 기기'·'Pi 기기'(마지막 heartbeat가 2분30초 안이면 온라인, IP)로 보인다 |
 | POST | `/api/dev/sessions/start` | 개발용. RFID 없이 검사 시작. 요양사 계정만(보호자는 403) |
 | GET | `/api/health` | 연결된 기기 목록, 배포된 커밋(`commit`) |

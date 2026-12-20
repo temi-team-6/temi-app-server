@@ -23,7 +23,8 @@ class JsonSocket(Protocol):
 
 def _empty_world() -> dict[str, Any]:
     return {
-        "temi": {"location": "보행_측정", "target": None, "screen": "idle", "saying": None, "heard": None, "call": None},
+        "temi": {"location": "보행_측정", "target": None, "goto_error": None, "screen": "idle", "saying": None, "heard": None,
+                 "call": None},
         "session_id": None,
         "person": None,
         "game": None,
@@ -94,11 +95,11 @@ class Monitor:
         temi, person = self.world["temi"], self.world["person"]
         match direction, type_:
             case "out", "temi.goto":
-                temi["target"] = p.get("location")
+                temi.update(target=p.get("location"), goto_error=None)
             case "in", "temi.arrived":
-                temi.update(location=p.get("location"), target=None)
+                temi.update(location=p.get("location"), target=None, goto_error=None)
             case "in", "temi.goto_failed":
-                temi["target"] = None
+                temi.update(target=None, goto_error=f"{p.get('location')}: {p.get('reason') or '이유 없음'}")
             case "out", "temi.show":
                 temi["screen"] = p.get("screen")
                 if p.get("screen") == "game":

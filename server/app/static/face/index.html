@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Temi 얼굴</title>
+<style>
+  :root { --face: #a3e2cc; --bg: #000000; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { margin: 0; height: 100%; background: var(--bg); font-family: -apple-system, "Noto Sans KR", sans-serif; overflow: hidden; }
+  #wrap { display: flex; flex-direction: column; height: 100%; }
+  #face { flex: 1; background: var(--bg); position: relative; overflow: hidden; touch-action: manipulation; }
+  #face svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #say { position: absolute; left: 0; right: 0; bottom: 5%; text-align: center; color: var(--face); opacity: .85; font-size: clamp(18px, 3.2vw, 40px); padding: 0 6%; transition: opacity .3s; }
+  #bar { flex: 0 0 auto; display: flex; gap: 1.6vw; padding: 0 4vw 3.5vh; background: var(--bg); }
+  #bar button { flex: 1; border: 2px solid rgba(163,226,204,.35); background: rgba(163,226,204,.08); color: var(--face); font-size: clamp(20px, 2.8vw, 36px); font-weight: 700; padding: 3.4vh 0; min-height: 72px; border-radius: 999px; font-family: inherit; transition: background .15s, transform .1s; }
+  #bar button:active { background: rgba(163,226,204,.25); transform: scale(.97); }
+  #bar .who { flex: 2; font-size: clamp(22px, 3.4vw, 44px); }
+  #demo { position: fixed; top: 8px; left: 8px; right: 8px; display: none; flex-wrap: wrap; gap: 6px; z-index: 5; }
+  #demo button { font-size: 13px; padding: 6px 10px; border-radius: 6px; border: 0; background: #1c1c1c; color: #a3e2cc; }
+  #toast { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); background: #333; color: #fff; padding: 6px 14px; border-radius: 6px; font-size: 14px; opacity: 0; transition: opacity .2s; z-index: 6; }
+  .part { transition: all .35s cubic-bezier(.3,1.4,.6,1); }
+  .eye { transform-box: fill-box; transform-origin: center; }
+  .blink .eye { animation: blink 4.5s infinite; }
+  @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.08); } }
+  .talk #mouthTalk { animation: talk .22s infinite alternate; transform-box: fill-box; transform-origin: center; }
+  @keyframes talk { from { transform: scaleY(.35); } to { transform: scaleY(1.15); } }
+  .float { animation: floaty 2.4s ease-in-out infinite; }
+  @keyframes floaty { 0% { transform: translate(0,0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(30px,-60px); opacity: 0; } }
+  .dot { animation: dot 1.2s infinite; }
+  .dot:nth-child(2) { animation-delay: .2s; } .dot:nth-child(3) { animation-delay: .4s; }
+  @keyframes dot { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+  .wavebar { transform-box: fill-box; transform-origin: center; animation: wave .8s ease-in-out infinite; }
+  @keyframes wave { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+  .spin { transform-box: fill-box; transform-origin: center; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .twinkle { transform-box: fill-box; transform-origin: center; animation: twinkle 1s ease-in-out infinite; }
+  @keyframes twinkle { 0%, 100% { transform: scale(.5); opacity: .4; } 50% { transform: scale(1.1); opacity: 1; } }
+  .confetti { animation: fall 1.8s linear infinite; }
+  @keyframes fall { from { transform: translateY(-40px) rotate(0); } to { transform: translateY(460px) rotate(540deg); } }
+  .shake { animation: shake .5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+  .bounce { animation: bounce .6s ease-out; transform-box: fill-box; transform-origin: center bottom; }
+  @keyframes bounce { 0% { transform: translateY(0) scale(1); } 40% { transform: translateY(-14px) scale(1.04); } 100% { transform: translateY(0) scale(1); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="face" aria-label="Temi 얼굴">
+    <svg id="svg" viewBox="0 0 800 450" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+    <div id="say"></div>
+  </div>
+  <div id="bar">
+    <button class="who" data-btn="resident:0">a</button>
+    <button class="who" data-btn="resident:1">b</button>
+    <button class="game" data-btn="game:whack">두더지</button>
+    <button class="game" data-btn="game:stroop">스트룹</button>
+  </div>
+</div>
+<div id="demo"></div>
+<div id="toast"></div>
+<script>
+/*
+ Temi 얼굴 화면. Temi 앱(WebView)이 띄우고, 서버에서 받은 메시지를 그대로 넘겨 주면 표정이 바뀐다.
+   onServerMessage(msg)   서버가 Temi에 보낸 메시지(JSON 객체)를 그대로 넘긴다 (temi.say / temi.show / temi.ask / temi.video_call ...)
+   sayDone()              temi.say 하나를 다 말했을 때(temi.say_done 보낼 때) 호출
+   setFace(name, {say, ms})  표정을 직접 바꾼다. ms를 주면 그 시간 뒤 이전 표정으로 돌아간다
+   setResidents(["홍길동","김영희"])  아래 a/b 버튼 글자를 바꾼다
+ 버튼을 누르면 TemiBridge.onButton("resident:0" | "resident:1" | "game:whack" | "game:stroop")를 부른다
+ (Android: webView.addJavascriptInterface(obj, "TemiBridge")). 브리지가 없으면 postMessage와 'face-button' 이벤트로 알린다.
+ ?demo=1 을 붙이면 표정을 하나씩 눌러 볼 수 있는 시험 버튼이 위에 뜬다.
+*/
+const C = getComputedStyle(document.documentElement).getPropertyValue('--face').trim() || '#a3e2cc';
+const svg = document.getElementById('svg'), face = document.getElementById('face'), sayEl = document.getElementById('say');
+const EX = 300, EX2 = 500, EY = 190;
+
+const EYES = {
+  open:   (dx, dy) => `<ellipse class="eye part" cx="${EX+dx}" cy="${EY+dy}" rx="46" ry="60" fill="${C}"/><ellipse class="eye part" cx="${EX2+dx}" cy="${EY+dy}" rx="46" ry="60" fill="${C}"/>`,
+  big:    (dx, dy) => `<ellipse class="eye part" cx="${EX+dx}" cy="${EY+dy}" rx="56" ry="74" fill="${C}"/><ellipse class="eye part" cx="${EX2+dx}" cy="${EY+dy}" rx="56" ry="74" fill="${C}"/>`,
+  half:   (dx, dy) => `<path class="part" d="M${EX-48+dx} ${EY+5+dy} Q${EX+dx} ${EY+40+dy} ${EX+48+dx} ${EY+5+dy} Z" fill="${C}"/><path class="part" d="M${EX2-48+dx} ${EY+5+dy} Q${EX2+dx} ${EY+40+dy} ${EX2+48+dx} ${EY+5+dy} Z" fill="${C}"/>`,
+  closed: (dx, dy) => line(`M${EX-44+dx} ${EY+10+dy} Q${EX+dx} ${EY+26+dy} ${EX+44+dx} ${EY+10+dy}`) + line(`M${EX2-44+dx} ${EY+10+dy} Q${EX2+dx} ${EY+26+dy} ${EX2+44+dx} ${EY+10+dy}`),
+  smile:  (dx, dy) => line(`M${EX-46+dx} ${EY+14+dy} Q${EX+dx} ${EY-40+dy} ${EX+46+dx} ${EY+14+dy}`, 14) + line(`M${EX2-46+dx} ${EY+14+dy} Q${EX2+dx} ${EY-40+dy} ${EX2+46+dx} ${EY+14+dy}`, 14),
+  wink:   (dx, dy) => `<ellipse class="part" cx="${EX+dx}" cy="${EY+dy}" rx="46" ry="60" fill="${C}"/>` + line(`M${EX2-46+dx} ${EY+14+dy} Q${EX2+dx} ${EY-40+dy} ${EX2+46+dx} ${EY+14+dy}`, 14),
+  up:     (dx, dy) => `<ellipse class="eye part" cx="${EX+dx}" cy="${EY-14+dy}" rx="42" ry="54" fill="${C}"/><ellipse class="eye part" cx="${EX2+dx}" cy="${EY-14+dy}" rx="42" ry="54" fill="${C}"/>`,
+  x:      (dx, dy) => cross(EX+dx, EY+dy) + cross(EX2+dx, EY+dy),
+  spiral: (dx, dy) => spiral(EX+dx, EY+dy) + spiral(EX2+dx, EY+dy),
+  focus:  (dx, dy) => `<rect class="part" x="${EX-46+dx}" y="${EY-26+dy}" width="92" height="52" rx="26" fill="${C}"/><rect class="part" x="${EX2-46+dx}" y="${EY-26+dy}" width="92" height="52" rx="26" fill="${C}"/>`,
+  star:   (dx, dy) => star(EX+dx, EY+dy) + star(EX2+dx, EY+dy),
+  heart:  (dx, dy) => heart(EX+dx, EY+dy) + heart(EX2+dx, EY+dy),
+};
+const BROWS = {
+  worried: `${line(`M${EX-50} ${EY-92} L${EX+40} ${EY-110}`, 10)}${line(`M${EX2+50} ${EY-92} L${EX2-40} ${EY-110}`, 10)}`,
+  sorry:   `${line(`M${EX-50} ${EY-100} L${EX+40} ${EY-86}`, 10)}${line(`M${EX2+50} ${EY-100} L${EX2-40} ${EY-86}`, 10)}`,
+  up:      `${line(`M${EX-44} ${EY-112} Q${EX} ${EY-132} ${EX+44} ${EY-112}`, 10)}${line(`M${EX2-44} ${EY-112} Q${EX2} ${EY-132} ${EX2+44} ${EY-112}`, 10)}`,
+  focus:   `${line(`M${EX-50} ${EY-62} L${EX+44} ${EY-48}`, 10)}${line(`M${EX2+50} ${EY-62} L${EX2-44} ${EY-48}`, 10)}`,
+  tilt:    `${line(`M${EX-44} ${EY-96} Q${EX} ${EY-110} ${EX+44} ${EY-96}`, 10)}`,
+};
+const MOUTH = {
+  smile:  line('M345 312 Q400 342 455 312', 12),
+  big:    `<path class="part" d="M330 300 Q400 390 470 300 Z" fill="${C}"/>`,
+  small:  line('M375 318 Q400 330 425 318', 10),
+  flat:   line('M370 322 L430 322', 10),
+  o:      `<ellipse class="part" cx="400" cy="325" rx="22" ry="28" fill="${C}"/>`,
+  oSmall: `<ellipse class="part" cx="400" cy="322" rx="12" ry="14" fill="${C}"/>`,
+  frown:  line('M355 332 Q400 304 445 332', 12),
+  wavy:   line('M350 322 Q365 308 380 322 T410 322 T440 322 T455 318', 10),
+  talk:   `<ellipse id="mouthTalk" cx="400" cy="320" rx="32" ry="20" fill="${C}"/>`,
+  side:   line('M380 320 Q420 334 450 312', 10),
+  grin:   `<path class="part" d="M335 305 Q400 360 465 305 Q400 330 335 305 Z" fill="${C}"/>`,
+};
+function line(d, w = 12) { return `<path class="part" d="${d}" stroke="${C}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`; }
+function cross(x, y) { return line(`M${x-34} ${y-34} L${x+34} ${y+34}`, 14) + line(`M${x+34} ${y-34} L${x-34} ${y+34}`, 14); }
+function spiral(x, y) { return `<g class="spin">${line(`M${x} ${y} m0 -6 a6 6 0 1 1 -6 6 a14 14 0 1 1 14 -14 a24 24 0 1 1 -24 24 a34 34 0 1 1 34 -34`, 8)}</g>`; }
+function star(x, y, R = 58, r0 = 24) { const p = []; for (let i = 0; i < 10; i++) { const r = i % 2 ? r0 : R, a = Math.PI / 5 * i - Math.PI / 2; p.push(`${x + r * Math.cos(a)},${y + r * Math.sin(a)}`); } return `<polygon class="twinkle" points="${p.join(' ')}" fill="${C}"/>`; }
+function heart(x, y) { return `<path class="twinkle" d="M${x} ${y+40} C${x-70} ${y-10} ${x-30} ${y-60} ${x} ${y-24} C${x+30} ${y-60} ${x+70} ${y-10} ${x} ${y+40} Z" fill="${C}"/>`; }
+
+const EXTRA = {
+  zzz: `<g fill="${C}" font-size="34" font-weight="700"><text class="float" x="560" y="110">z</text><text class="float" x="590" y="80" style="animation-delay:.8s">Z</text><text class="float" x="620" y="50" style="animation-delay:1.6s">Z</text></g>`,
+  dots: `<g fill="${C}"><circle class="dot" cx="560" cy="80" r="10"/><circle class="dot" cx="595" cy="70" r="12"/><circle class="dot" cx="635" cy="56" r="14"/></g>`,
+  wave: `<g fill="${C}">${[0,1,2,3,4].map(i => `<rect class="wavebar" x="${610 + i*18}" y="160" width="10" height="70" rx="5" style="animation-delay:${i*.12}s"/>`).join('')}</g>`,
+  sweat: `<path class="float" d="M560 110 Q575 140 560 155 Q545 140 560 110 Z" fill="#7fc8f8"/>`,
+  sparkle: `<g>${star(160, 90, 26, 10)}${star(650, 340, 22, 9)}${star(660, 80, 16, 6)}</g>`,
+  confetti: `<g>${Array.from({length: 22}, (_, i) => `<rect class="confetti" x="${20 + i*36}" y="-20" width="12" height="18" rx="3" fill="${['#a3e2cc','#f6c453','#f08a7e','#8ab4f8','#c7a3f5'][i%5]}" style="animation-delay:${(i*0.17)%1.8}s"/>`).join('')}</g>`,
+  blush: `<g fill="#f08a7e" opacity=".55"><ellipse cx="225" cy="270" rx="34" ry="16"/><ellipse cx="575" cy="270" rx="34" ry="16"/></g>`,
+  ring: `<g>${line('M610 120 q24 -30 48 0', 8)}${line('M600 100 q34 -50 68 0', 8)}</g>`,
+};
+
+const FACES = {
+  idle:      { eyes: 'open', mouth: 'smile', blink: 1, say: '' },
+  sleepy:    { eyes: 'half', mouth: 'small', extra: 'zzz', say: '' },
+  lookaround:{ eyes: 'open', mouth: 'smile', blink: 1, look: [26, -6] },
+  tickle:    { eyes: 'closed', mouth: 'big', extra: 'blush', anim: 'shake', say: '간지러워요!' },
+  dizzy:     { eyes: 'spiral', mouth: 'wavy', anim: 'shake', say: '어지러워요…' },
+  surprised: { eyes: 'big', brows: 'up', mouth: 'o', anim: 'bounce' },
+  happy:     { eyes: 'smile', mouth: 'big', extra: 'blush', anim: 'bounce' },
+  talking:   { eyes: 'open', mouth: 'talk', blink: 1, talk: 1 },
+  listening: { eyes: 'open', mouth: 'small', blink: 1, look: [22, 0], extra: 'wave' },
+  thinking:  { eyes: 'up', mouth: 'side', look: [-10, 0], extra: 'dots' },
+  cheer:     { eyes: 'wink', mouth: 'grin', extra: 'sparkle', anim: 'bounce' },
+  retry:     { eyes: 'open', brows: 'tilt', mouth: 'smile', tilt: -7, blink: 1 },
+  worried:   { eyes: 'open', brows: 'worried', mouth: 'frown', blink: 1, extra: 'sweat' },
+  sorry:     { eyes: 'half', brows: 'sorry', mouth: 'frown', look: [0, 10] },
+  focus:     { eyes: 'focus', brows: 'focus', mouth: 'flat' },
+  celebrate: { eyes: 'star', mouth: 'big', extra: 'confetti', anim: 'bounce' },
+  proud:     { eyes: 'smile', mouth: 'grin', extra: 'sparkle', anim: 'bounce' },
+  call:      { eyes: 'heart', mouth: 'big', extra: 'ring', anim: 'bounce' },
+};
+
+let base = 'idle', current = 'idle', revertTimer = null, speaking = false, afterSpeak = null, lastActive = Date.now();
+
+function render(name, sayText) {
+  const f = FACES[name] || FACES.idle;
+  const [dx, dy] = f.look || [0, 0];
+  const body = `<g class="${f.anim || ''}" transform="rotate(${f.tilt || 0} 400 225)">${(EYES[f.eyes] || EYES.open)(dx, dy)}${f.brows ? BROWS[f.brows] : ''}${MOUTH[f.mouth] || ''}</g>${f.extra ? EXTRA[f.extra] : ''}`;
+  svg.innerHTML = body;
+  svg.setAttribute('class', `${f.blink ? 'blink' : ''} ${f.talk ? 'talk' : ''}`);
+  if (sayText !== undefined) sayEl.textContent = sayText;
+  else if (f.say !== undefined) sayEl.textContent = f.say;
+  current = name;
+}
+
+function setFace(name, opts = {}) {
+  if (!FACES[name]) return;
+  lastActive = Date.now();
+  clearTimeout(revertTimer);
+  render(name, opts.say);
+  if (opts.ms) revertTimer = setTimeout(() => render(base, ''), opts.ms);
+  else base = name;
+}
+
+/* 서버 메시지 → 표정 */
+function moodOf(text) {
+  const t = text || '';
+  if (/아프|통증|괜찮으세요|어디가/.test(t)) return 'worried';
+  if (/미안|죄송|못했|가지 못|실패|안 돼/.test(t)) return 'sorry';
+  if (/확인하고 있어요|잠시만/.test(t)) return 'thinking';
+  if (/다시|한 번 더|한번 더/.test(t)) return 'retry';
+  if (/수고|마쳤|끝났|고생/.test(t)) return 'proud';
+  if (/잘하|좋아요|훌륭|최고|대단/.test(t)) return 'cheer';
+  if (/점수|기록|성공/.test(t)) return 'celebrate';
+  if (/안녕|반가|오셨/.test(t)) return 'happy';
+  return null;
+}
+function onServerMessage(msg) {
+  if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch { return; } }
+  const type = msg && msg.type, p = (msg && msg.payload) || {};
+  lastActive = Date.now();
+  if (type === 'temi.say' || type === 'temi.ask') {
+    const mood = moodOf(p.text);
+    const greeting = mood === 'happy' && (base === 'idle' || base === 'sleepy');
+    if (greeting) { setFace('surprised', { say: p.text, ms: 700 }); setTimeout(() => startSpeak(p.text, 'happy'), 700); return; }
+    let after = mood || (base === 'focus' ? 'focus' : 'idle');
+    if (/출발하세요|시작하세요/.test(p.text || '')) after = 'listening';
+    if (type === 'temi.ask') after = 'listening';
+    startSpeak(p.text, after, mood);
+  } else if (type === 'temi.show') {
+    if (p.screen === 'idle') setFace('idle', { say: '' });
+    else if (p.screen === 'walk') setFace('idle', { say: '' });
+    else if (p.screen === 'game') setFace('focus', { say: '' });
+  } else if (type === 'temi.video_call') {
+    setFace('call', { say: `${p.name || '선생님'}께 연결하고 있어요` });
+  } else if (type === 'temi.goto') {
+    setFace('idle', { say: '이동하고 있어요' });
+  }
+}
+function startSpeak(text, after, mood) {
+  speaking = true; afterSpeak = after;
+  clearTimeout(revertTimer);
+  if (mood && mood !== 'happy') { render(mood, text); setTimeout(() => { if (speaking) render('talking', text); }, 900); }
+  else render('talking', text);
+  revertTimer = setTimeout(() => { if (speaking) sayDone(); }, 15000);
+}
+function sayDone() {
+  if (!speaking) return;
+  speaking = false;
+  setFace(afterSpeak || 'idle');
+}
+function setResidents(names) {
+  document.querySelectorAll('.who').forEach((b, i) => { if (names[i] !== undefined) b.textContent = typeof names[i] === 'string' ? names[i] : names[i].name; });
+}
+
+/* 버튼 → Temi 앱 */
+function press(id) {
+  lastActive = Date.now();
+  if (window.TemiBridge && TemiBridge.onButton) TemiBridge.onButton(id);
+  else { try { window.parent.postMessage({ type: 'face-button', id }, '*'); } catch {} }
+  window.dispatchEvent(new CustomEvent('face-button', { detail: id }));
+  if (DEMO) toast(`버튼: ${id}`);
+}
+document.querySelectorAll('#bar button').forEach(b => b.addEventListener('click', () => press(b.dataset.btn)));
+
+/* 얼굴 터치: 한 번 간지럼, 2초 안에 다섯 번이면 어지러움 */
+let taps = [];
+face.addEventListener('pointerdown', () => {
+  if (speaking || base === 'focus' || base === 'listening') return;
+  const now = Date.now(); taps = taps.filter(t => now - t < 2000); taps.push(now);
+  if (taps.length >= 5) { taps = []; setFace('dizzy', { ms: 2200 }); }
+  else if (current !== 'dizzy') setFace('tickle', { ms: 1400 });
+});
+
+/* 대기 중: 가끔 두리번, 오래 두면 졸림 */
+setInterval(() => {
+  if (speaking || base !== 'idle' || current !== 'idle') { if (current === 'sleepy' && Date.now() - lastActive < 1000) render('idle'); return; }
+  if (Date.now() - lastActive > 60000) { render('sleepy'); return; }
+  if (Math.random() < 0.35) { FACES.lookaround.look = [Math.random() < .5 ? -26 : 26, -6]; render('lookaround'); setTimeout(() => { if (current === 'lookaround') render('idle'); }, 1400); }
+}, 5000);
+
+/* 시험 모드 */
+const params = new URLSearchParams(location.search);
+const DEMO = params.has('demo');
+if (params.get('names')) setResidents(params.get('names').split(','));
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.opacity = 1; setTimeout(() => el.style.opacity = 0, 1200); }
+if (DEMO) {
+  const d = document.getElementById('demo'); d.style.display = 'flex';
+  const samples = [
+    ['인사(카드)', () => onServerMessage({ type: 'temi.say', payload: { text: 'A님, 안녕하세요. 오늘도 걷기 검사를 해 볼게요.' } })],
+    ['안내', () => onServerMessage({ type: 'temi.say', payload: { text: '시작선에 서 주세요.' } })],
+    ['출발', () => onServerMessage({ type: 'temi.say', payload: { text: '출발하세요' } })],
+    ['말 끝(sayDone)', () => sayDone()],
+    ['다시 걷기', () => onServerMessage({ type: 'temi.say', payload: { text: '한 번 더 걸어 볼까요?' } })],
+    ['받아 적는 중', () => onServerMessage({ type: 'temi.say', payload: { text: '말씀하신 내용을 확인하고 있어요. 잠시만 기다려 주세요.' } })],
+    ['통증', () => onServerMessage({ type: 'temi.ask', payload: { text: '어디가 얼마나 아프세요?' } })],
+    ['게임', () => onServerMessage({ type: 'temi.show', payload: { screen: 'game', game_type: 'whack' } })],
+    ['검사 끝', () => onServerMessage({ type: 'temi.say', payload: { text: '오늘 걷기 검사를 모두 마쳤어요. 수고하셨어요.' } })],
+  ];
+  samples.forEach(([label, fn]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; d.appendChild(b); });
+  const sep = document.createElement('span'); sep.style.width = '100%'; d.appendChild(sep);
+  Object.keys(FACES).forEach(k => { const b = document.createElement('button'); b.textContent = k; b.onclick = () => setFace(k, { ms: 3000 }); d.appendChild(b); });
+}
+render('idle', '');
+</script>
+</body>
+</html>

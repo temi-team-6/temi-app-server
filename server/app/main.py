@@ -49,6 +49,8 @@ app.mount("/voice", StaticFiles(directory=VOICE_DIR), name="voice")
 # 예전 주소. temi-robot-app의 '서버 음성' 모드가 /twin/voice/manifest.json을 읽으므로 같은 파일을 계속 제공한다.
 app.mount("/twin/voice", StaticFiles(directory=VOICE_DIR), name="twin-voice")
 app.mount("/twin", StaticFiles(directory=Path(__file__).parent / "static" / "twin", html=True), name="twin")
+# Temi 화면에 띄우는 얼굴(표정 + 어르신·게임 버튼). temi-robot-app이 WebView로 연다. docs/temi-face.md
+app.mount("/face", StaticFiles(directory=Path(__file__).parent / "static" / "face", html=True), name="face")
 # 보호자·요양사 앱의 웹 버전(iPad 사파리 등). temi-care-app의 tools/build_web.sh가 빌드해 넣는다.
 APP_DIR = Path(__file__).parent / "static" / "app"
 if APP_DIR.is_dir():

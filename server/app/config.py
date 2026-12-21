@@ -57,8 +57,8 @@ class Settings(BaseSettings):
     visit_hours: str = "9-20"
     # 어르신 한 분을 하루에 찾아가는 최대 횟수(재방문 포함).
     visit_max_per_day: int = 6
-    # 묻고 나서 대답을 기다리는 시간(Temi가 묻는 시간 포함). 넘기면 한 번 더 묻고, 그래도 없으면 재방문을 예약한다.
-    visit_reply_s: float = 25.0
+    # Temi가 묻기를 끝낸 뒤 대답을 기다리는 시간(이때만 Pi 마이크를 연다). 넘기면 다시 묻고, 세 번 물어도 없으면 재방문을 예약한다.
+    visit_reply_s: float = 15.0
     # 도착한 뒤 Pi 카메라가 자리에 사람이 있는지 알려 주길 기다리는 시간. 답이 없으면 확인 없이 말을 건다.
     presence_timeout_s: float = 8.0
     # 트윈의 가상 기기·시나리오 제어(/api/twin). 상태판 보기(/ws/monitor)는 꺼도 된다. 시연 당일에는 끈다.

@@ -165,23 +165,23 @@ async def _visit(ctx: Ctx, reason: str) -> int:
 async def visit_accept(ctx: Ctx) -> None:
     ctx.devices.walk = GOOD_WALK
     mark = await _visit(ctx, "트윈 시나리오: 오늘 아직 걸기 검사를 하지 않았다.")
-    who = await ctx.until("temi", "temi.ask", mark)
+    await ctx.until("pi", "listen.start", mark)  # Temi가 성함을 묻고 말을 끝냈다
     after = monitor.mark()
-    await ctx.say("네, 제가 A예요", reply_to=who["id"])
-    offer = await ctx.until("temi", "temi.ask", after)
+    await ctx.say("네, 제가 A예요")
+    await ctx.until("pi", "listen.start", after)  # 검사를 권했다
     after = monitor.mark()
-    await ctx.say("네, 할게요", reply_to=offer["id"])
+    await ctx.say("네, 할게요")
     await ctx.until_idle(after)
 
 
 async def visit_later(ctx: Ctx) -> None:
     mark = await _visit(ctx, "트윈 시나리오: 오늘 아직 걸기 검사를 하지 않았다.")
-    await ctx.until("temi", "temi.ask", mark)
+    await ctx.until("pi", "listen.start", mark)
     after = monitor.mark()
     await ctx.scan("A")  # 본인 확인을 카드로
-    offer = await ctx.until("temi", "temi.ask", after)
+    await ctx.until("pi", "listen.start", after)
     after = monitor.mark()
-    await ctx.say("지금은 좀 피곤해요. 이따가 할게요", reply_to=offer["id"])
+    await ctx.say("지금은 좀 피곤해요. 이따가 할게요")
     await ctx.until_idle(after)
 
 

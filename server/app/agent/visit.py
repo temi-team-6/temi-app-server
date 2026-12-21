@@ -69,6 +69,15 @@ GAME_SAY = "그럼 걷기 대신 앉아서 하는 게임을 해볼게요."
 MOVE_FAILED_SAY = "찾아가는 길이 막혔어요. 선생님께 알릴게요."
 PAIN_LISTEN_S = 120.0
 TOD_LABEL = {"morning": "오전", "afternoon": "오후", "evening": "저녁"}
+# 영문 이름은 말로 하면 한글 소리로 받아 적힌다(A → 에이, 2026-12-21). 시험용 어르신 이름이 A, B다.
+LETTER_SOUNDS = dict(zip("abcdefghijklmnopqrstuvwxyz", (
+    "에이", "비", "씨", "디", "이", "에프", "지", "에이치", "아이", "제이", "케이", "엘", "엠",
+    "엔", "오", "피", "큐", "알", "에스", "티", "유", "브이", "더블유", "엑스", "와이", "제트"), strict=True))
+
+
+def spoken_name(name: str) -> str:
+    """이름을 말했을 때 받아 적힐 글자. 영문은 읽는 소리로 바꾼다(A → 에이)."""
+    return "".join(LETTER_SOUNDS.get(ch, ch) for ch in _letters(name).lower())
 
 
 def _tz() -> ZoneInfo:
@@ -447,8 +456,10 @@ class VisitFlow(CareFlow):
             await self._on_offer_answer(st, text)
 
     async def _on_identity_answer(self, st: SessionState, text: str) -> None:
+        spoken = spoken_name(st.resident_name)
+        sounds = "" if spoken == _letters(st.resident_name).lower() else f"(말로 하면 '{spoken}'로 받아 적힌다)"
         decision = await self._decide(
-            "visit_identity", f"{st.resident_name}님을 찾아와 성함을 여쭈었고 '{text}'라는 말을 들었다.",
+            "visit_identity", f"{st.resident_name}님{sounds}을 찾아와 성함을 여쭈었고 '{text}'라는 말을 들었다.",
             {"confirmed": f"{st.resident_name}님 본인이라고 했다(성함을 말하거나 맞다고 함)",
              "not_resident": f"{st.resident_name}님이 아닌 다른 분이라고 했다",
              "ask_again": "어르신이 대답하셨지만 성함을 알 수 없다: 성함이나 카드를 다시 부탁한다",
@@ -460,7 +471,8 @@ class VisitFlow(CareFlow):
         if decision is not None:
             action, say = decision.action, decision.say or None
         else:
-            named = _letters(st.resident_name).lower() in _letters(text).lower()
+            heard = _letters(text).lower()
+            named = _letters(st.resident_name).lower() in heard or spoken in heard
             action, say = ("confirmed" if named else "ask_again"), None
         if action == "ignore":
             return

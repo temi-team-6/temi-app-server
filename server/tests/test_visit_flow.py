@@ -205,6 +205,13 @@ async def test_visit_settings_survive_a_restart(fresh_state: None) -> None:
         await agent.set_visit_settings(revisit_minutes=0)
 
 
+async def test_temi_never_says_its_own_name(devices: FakeDevices) -> None:
+    await agent._temi("temi.say", {"text": "저는 Temi예요. 테미가 도와드릴게요"})
+
+    said = await devices.temi.wait_for("temi.say")
+    assert said["payload"]["text"] == "저는 도우미예요. 도우미가 도와드릴게요"
+
+
 async def test_the_visit_reason_is_left_for_staff_and_guardian(devices: FakeDevices) -> None:
     await arrive(devices)
 

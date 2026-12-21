@@ -85,6 +85,14 @@ async def test_later_schedules_a_revisit_after_the_interval_set_in_the_twin(devi
     assert agent.visit_plans[0]["id"] == plan.id
 
 
+async def test_a_latin_name_said_aloud_is_taken_as_the_resident(devices: FakeDevices) -> None:
+    await arrive(devices)
+
+    await devices.send("pi", "speech.heard", {"text": "에이예요"})  # A님이 이름을 말하면 이렇게 받아 적힌다
+
+    assert agent.state is not None and agent.state.mode == "visit_offer"
+
+
 async def test_someone_elses_card_is_not_taken_as_the_resident(devices: FakeDevices) -> None:
     await arrive(devices)
 

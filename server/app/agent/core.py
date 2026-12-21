@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 # 거의 같으면 참가자 발화가 아니다. 창은 보낸 시각이 아니라 Temi가 말을 끝낸 시각(temi.say_done)부터 센다.
 ECHO_WINDOW_S = 15.0
 ECHO_SIMILARITY = 0.6
+# Temi는 자기 말 속 이름을 호출어로 듣고 하던 말을 끊은 채 자체 듣기를 켠다. 이 Temi(런처 16405)는 키오스크에서도
+# 호출어를 끌 수 없어(2026-12-21) 보내는 말에서 이름을 바꾼다. '도우미'는 Temi처럼 모음으로 끝나 조사가 그대로 맞는다.
+TEMI_NAME = re.compile(r"temi|테미", re.IGNORECASE)
 
 
 def _letters(text: str) -> str:
@@ -291,6 +294,8 @@ class AgentCore:
         return self.state
 
     async def _temi(self, type_: str, payload: dict[str, Any]) -> str:
+        if type_ in ("temi.say", "temi.ask"):
+            payload = {**payload, "text": TEMI_NAME.sub("도우미", payload["text"])}
         msg = make(type_, with_audio(type_, payload), session_id=self.state.session_id if self.state else None)
         if type_ in ("temi.say", "temi.ask"):
             self._temi_lines.append((self._clock(), payload["text"]))

@@ -92,6 +92,7 @@ class SessionState:
     move_error: str | None = None
     # 먼저 찾아간 방문에서 같은 질문을 물은 횟수(visit.py). 대답이 없으면 한 번 더 묻는다.
     visit_asks: int = 0
+    demo_visit: bool = False
     # 방문에서 Temi가 묻는 중이다. 그동안 들어온 말은 Temi 자기 목소리다(visit.py).
     visit_speaking: bool = False
 

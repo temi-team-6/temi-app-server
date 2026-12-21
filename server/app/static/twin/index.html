@@ -161,7 +161,7 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
       <h2 id="visitTitle">먼저 찾아가기</h2>
       <div class="stack" style="gap:10px">
         <div class="row">
-          <button type="button" class="primary" id="visitJudge">지금 방문 판단</button>
+          <button type="button" class="primary" id="visitNow" disabled>A님 바로 찾아가기</button>
           <label class="row" style="gap:6px"><input type="checkbox" id="visitAuto"> 자동 판단</label>
         </div>
         <form class="row" id="visitForm">
@@ -169,7 +169,7 @@ form.login { max-width: 360px; margin: 15vh auto; display: grid; gap: 10px; }
           <input id="visitMinutes" type="number" min="1" max="240" step="1" style="width:80px" inputmode="numeric"> 분
           <button type="submit">저장</button>
         </form>
-        <p class="empty" id="visitJudgment">아직 방문 판단 없음</p>
+        <p id="visitJudgment" role="status" style="margin:0">방문 상태 확인 중</p>
         <ul class="requests" id="visitPlans"></ul>
       </div>
     </section>
@@ -363,7 +363,8 @@ async function refreshStatus() {
     twinEnabled = false; $("twinOff").classList.remove("hidden");
     renderScenarios({ scenarios: [], running: null });
   }
-  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameStart,#gameDone,#stop,#speechForm button,#gotoForm button,#gotoSpots button,#visitJudge,#visitAuto,#visitForm button,#visitPlans button")
+  $("visitNow").disabled = !twinEnabled || visitPending;
+  document.querySelectorAll("[data-device],[data-rfid],[data-walk],[data-say],[data-call],#fall,#gameStart,#gameDone,#stop,#speechForm button,#gotoForm button,#gotoSpots button,#visitAuto,#visitForm button,#visitPlans button")
     .forEach((b) => { b.disabled = !twinEnabled; });
 }
 
@@ -450,7 +451,18 @@ $("gotoForm").onsubmit = (e) => {
   if (location) goto(location);
 };
 $("fall").onclick = () => act(() => api("/api/twin/pi/fall", { method: "POST" }));
-$("visitJudge").onclick = () => act(() => api("/api/twin/visits/judge", { method: "POST" }));
+let visitPending = false;
+$("visitNow").onclick = async () => {
+  if (visitPending || !twinEnabled) return;
+  visitPending = true;
+  $("visitNow").disabled = true;
+  try {
+    await act(() => api("/api/twin/visits/now", { method: "POST" }));
+  } finally {
+    visitPending = false;
+    $("visitNow").disabled = !twinEnabled;
+  }
+};
 $("visitAuto").onchange = (e) => act(() => api("/api/twin/visits/settings", { method: "PUT", body: JSON.stringify({ auto_visit: e.target.checked }) }));
 $("visitForm").onsubmit = (e) => {
   e.preventDefault();
@@ -463,9 +475,13 @@ function renderVisit(visit) {
   $("visitAuto").checked = !!visit.auto_visit;
   if (document.activeElement !== $("visitMinutes")) $("visitMinutes").value = visit.revisit_minutes;
   const j = visit.last_judgment;
-  $("visitJudgment").textContent = j
-    ? `${new Date(j.at).toLocaleTimeString()} ${TRIGGER[j.trigger] || j.trigger} 판단(${j.by === "ai" ? "AI" : "규칙"}): ${j.resident_name ? `${j.resident_name}님 ` : ""}${j.action === "visit_now" ? "지금 찾아감" : "기다림"} · ${j.reason}`
-    : "아직 방문 판단 없음";
+  if (j?.trigger === "demo") {
+    $("visitJudgment").textContent = `${new Date(j.at).toLocaleTimeString()} ${j.resident_name}님 시연 방문 시작`;
+  } else {
+    $("visitJudgment").textContent = j
+      ? `${new Date(j.at).toLocaleTimeString()} ${TRIGGER[j.trigger] || j.trigger} 판단(${j.by === "ai" ? "AI" : "규칙"}): ${j.resident_name ? `${j.resident_name}님 ` : ""}${j.action === "visit_now" ? "지금 찾아감" : "기다림"} · ${j.reason}`
+      : "시연 버튼을 누르면 연결된 Temi가 바로 이동합니다.";
+  }
   const list = $("visitPlans"); list.replaceChildren();
   for (const p of visit.plans) {
     const li = document.createElement("li"), meta = document.createElement("div"), why = document.createElement("div");

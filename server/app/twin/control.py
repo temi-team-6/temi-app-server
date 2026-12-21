@@ -7,7 +7,7 @@ from ..hub import hub
 from ..protocol import make
 from .devices import GAME_RESULT, GOOD_WALK, TEMI_GAMES, WALK_CHANGES, VirtualDevices, WalkKind
 from .monitor import monitor
-from .scenarios import SCENARIOS, Ctx
+from .scenarios import RFID, SCENARIOS, Ctx
 
 log = logging.getLogger(__name__)
 
@@ -143,6 +143,15 @@ class Twin:
     async def judge_visit(self) -> None:
         """에이전트가 지금 찾아갈지 바로 판단한다(자동 판단 주기를 기다리지 않는다). 가드레일은 그대로 적용된다."""
         await agent.judge_visits("twin")
+
+    async def visit_now(self) -> None:
+        """가상 응답을 만들지 않고 연결된 기기로 A님 방문을 한 번 시작한다."""
+        if self.running is not None:
+            raise TwinError("시나리오가 진행 중입니다.")
+        try:
+            await agent.demo_visit(RFID["A"])
+        except LookupError as e:
+            raise TwinError(str(e)) from e
 
     async def set_visit_settings(self, revisit_minutes: float | None, auto_visit: bool | None) -> None:
         try:

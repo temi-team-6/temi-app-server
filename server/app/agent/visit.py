@@ -1,7 +1,7 @@
 """먼저 찾아가는 방문: 에이전트가 언제 찾아갈지 정하고, 어르신 자리로 가서 먼저 말을 걸고, 본인을 확인한 뒤 검사를 권한다.
 
 - 판단: 예약된 재방문 시각이 되면 찾아간다(규칙). 그 밖에는 AI가 기록(마지막 검사, 최근 관찰 기록, 평소 시간대, 오늘
-  방문 횟수)을 보고 지금 갈지 정하고 이유를 남긴다. 자동 방문을 켜면 visit_judge_min마다, 트윈 버튼을 누르면 바로 판단한다.
+  방문 횟수)을 보고 지금 갈지 정하고 이유를 남긴다. 트윈 시연은 판단과 하루 상한을 거치지 않고 한 번만 찾아간다.
 - 가드레일(규칙): 다른 검사 중, Temi 끊김, 방문 시간(visit_hours) 밖, 하루 상한(visit_max_per_day)이면 가지 않는다.
   안전 신호와 통증은 검사 때와 같은 규칙으로 처리한다.
 - 방문: Temi를 어르신 자리(Resident.visit_location)로 보내고, Pi 카메라로 자리에 사람이 있는지 본 뒤 먼저 말을 건다.
@@ -54,7 +54,7 @@ TALK_MODES = ("visit_identity", "visit_offer")
 MAX_ASKS = 3
 YES_WORDS = ("네", "예", "응", "그래", "좋아", "할게", "해요", "해볼게", "할래")
 LATER_WORDS = ("이따", "나중", "있다가", "피곤", "좀 쉬", "바빠", "바쁘", "지금은")
-GREET_SAY = "{name}님, 안녕하세요. 걸기 검사를 도와드리는 로봇이에요. 성함을 말씀해 주시거나 카드를 대 주시겠어요?"
+GREET_SAY = "{name}님, 안녕하세요. 걷기 검사를 도와드리는 로봇이에요. 성함을 말씀해 주시거나 카드를 대 주시겠어요?"
 ASK_AGAIN_SAY = "제 말이 들리세요? 성함을 말씀해 주시거나 카드를 대 주세요."
 OFFER_SAY = "{name}님, 반가워요. 오늘 컨디션은 어떠세요? 괜찮으시면 같이 걷기 검사를 해볼까요?"
 OFFER_AGAIN_SAY = "괜찮으시면 같이 걷기 검사를 해볼까요?"
@@ -112,6 +112,7 @@ class VisitFlow(CareFlow):
         self._planner: asyncio.Task[None] | None = None
         self._last_auto_judge = time.monotonic()
         self._presence: dict[str, asyncio.Future[PresenceResult]] = {}
+        self._starting_visit = False
 
     def planner_snapshot(self) -> dict[str, Any]:
         return {**self.visit_settings, "plans": self.visit_plans, "last_judgment": self.last_visit_judgment}
@@ -268,9 +269,19 @@ class VisitFlow(CareFlow):
         await monitor.broadcast()
         return self.last_visit_judgment
 
+    async def demo_visit(self, tag: str) -> None:
+        """시연은 지금만 실행한다. 실패해도 실행 대기 중인 방문을 남기지 않는다."""
+        async with SessionLocal() as db:
+            resident = await db.scalar(select(Resident).where(Resident.rfid_tag == tag))
+        if resident is None or not (resident.visit_location or "").strip():
+            raise LookupError("A님의 방문 위치가 설정되지 않았습니다.")
+        if blocked := self._blocked():
+            raise LookupError(blocked)
+        await self._start_visit(resident.id, "트윈 시연", None, opening=None)
+
     def _blocked(self) -> str | None:
         """지금 찾아갈 수 없는 이유(가드레일). 나중에는 갈 수 있으니 예약은 그대로 둔다. 없으면 None."""
-        if self.state is not None:
+        if self._starting_visit or self.state is not None:
             return "다른 검사가 진행 중이다."
         if "temi" not in hub.devices:
             return "Temi가 연결돼 있지 않다."
@@ -317,19 +328,30 @@ class VisitFlow(CareFlow):
             return
         await self._start_visit(resident_id, reason, plan_id, opening=opening)
 
-    async def _start_visit(self, resident_id: int, reason: str, plan_id: int, *, opening: str | None) -> None:
-        resident = await self._open_session(resident_id, synthetic=getattr(hub.devices.get("pi"), "virtual", False),
-                                            announce=False)
+    async def _start_visit(self, resident_id: int, reason: str, plan_id: int | None, *, opening: str | None) -> None:
+        # 세션이 생성되기 전에도 연속 클릭이나 예약 실행이 중복으로 시작하지 못하게 한다.
+        self._starting_visit = True
+        try:
+            resident = await self._open_session(resident_id, synthetic=getattr(hub.devices.get("pi"), "virtual", False),
+                                                announce=False)
+        finally:
+            self._starting_visit = False
         st = self._require_state()
-        async with SessionLocal() as db:
-            plan = await db.get(VisitPlan, plan_id)
-            if plan is not None:
-                plan.status, plan.done_at, plan.session_id = VisitStatus.DONE, datetime.now(UTC), st.session_id
-                await db.commit()
-        await self._refresh_plans()
-        await self._observe(resident_id, ObservationSource.AGENT, f"{resident.name}님을 찾아가요. 이유: {reason}",
-                            data={"reason": reason, "location": resident.visit_location})
         st.mode = "visit_moving"
+        if plan_id is None:
+            st.demo_visit = True
+            await self._judged(resident, "visit_now", reason, "manual", "demo")
+        else:
+            async with SessionLocal() as db:
+                plan = await db.get(VisitPlan, plan_id)
+                if plan is not None:
+                    plan.status, plan.done_at, plan.session_id = VisitStatus.DONE, datetime.now(UTC), st.session_id
+                    await db.commit()
+            await self._refresh_plans()
+            await self._observe(resident_id, ObservationSource.AGENT, f"{resident.name}님을 찾아가요. 이유: {reason}",
+                                data={"reason": reason, "location": resident.visit_location})
+        if self._superseded(st, "visit_moving"):
+            return
         st.gate = asyncio.create_task(self._arrive(resident, opening))
         st.gate.add_done_callback(_log_task_error)
 
@@ -412,6 +434,11 @@ class VisitFlow(CareFlow):
                                ai_say: str | None = None) -> None:
         """재방문을 예약하고 방문을 마친다. why는 관찰 기록에 그대로 들어간다(예: '대답이 없으셔서')."""
         st = self._require_state()
+        if st.demo_visit:
+            if say is not None:
+                await self._temi("temi.say", {"text": ai_say or "그럼 이번 방문은 여기서 마칠게요."})
+            await self._finish(SessionStatus.ABORTED, end_reason)
+            return
         minutes = await self._schedule_revisit(st.resident_id, why)
         if say is not None:
             line = say.format(minutes=minutes)

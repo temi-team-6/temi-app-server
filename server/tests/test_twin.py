@@ -8,7 +8,7 @@ from app.agent import agent
 from app.config import settings
 from app.db import SessionLocal
 from app.hub import hub
-from app.models import AgentRequest, TestSession, Trial, TrialStatus
+from app.models import AgentRequest, Resident, TestSession, Trial, TrialStatus, VisitPlan
 from app.twin.control import Twin, TwinError
 from app.twin.devices import GAME_RESULT
 from app.twin.monitor import monitor
@@ -16,6 +16,7 @@ from app.twin.scenarios import SCENARIOS
 
 from .conftest import login
 from .fakes import FakeDevices, FakeSocket
+from .test_ai_agent import use_ai
 
 
 async def run(twin: Twin, scenario_id: str) -> None:
@@ -212,3 +213,59 @@ async def test_twin_api_judges_visits_and_changes_the_revisit_interval(
     assert agent.last_visit_judgment["action"] == "wait" and "Temi" in agent.last_visit_judgment["reason"]
     assert missing.status_code == 409
     assert guardian.status_code == 403
+
+
+async def test_demo_visit_starts_once_even_at_daily_limit_and_waits_for_a_real_reply(
+    client: AsyncClient, devices: FakeDevices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "twin_enabled", True)
+    monkeypatch.setattr(settings, "visit_max_per_day", 0)
+    staff = await login(client, "staff1")
+
+    responses = await asyncio.gather(*(client.post("/api/twin/visits/now", headers=staff) for _ in range(2)))
+
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    await devices.pi.wait_for("listen.start")
+    assert [m["payload"]["location"] for m in devices.temi.of_type("temi.goto")] == ["test_spot"]
+    assert agent.state is not None and agent.state.mode == "visit_identity"
+    assert agent.last_visit_judgment is not None and agent.last_visit_judgment["trigger"] == "demo"
+    assert devices.pi.of_type("trial.start") == []
+    async with SessionLocal() as db:
+        assert await db.scalar(select(VisitPlan)) is None
+
+
+async def test_demo_visit_does_not_schedule_an_unattended_return(
+    client: AsyncClient, devices: FakeDevices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "twin_enabled", True)
+    ai = use_ai(monkeypatch, {"": {"action": "wait", "say": ""}})
+    devices.presence = 0
+
+    response = await client.post("/api/twin/visits/now", headers=await login(client, "staff1"))
+
+    assert response.status_code == 200
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"]["screen"] == "idle")
+    assert ai.situations == []
+    async with SessionLocal() as db:
+        assert await db.scalar(select(VisitPlan)) is None
+
+
+async def test_demo_visit_rejects_offline_or_missing_destination_without_queuing(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "twin_enabled", True)
+    staff = await login(client, "staff1")
+    path = "/api/twin/visits/now"
+    assert (await client.post(path, headers=await login(client, "guardian_a"))).status_code == 403
+    assert (await client.post(path, headers=staff)).status_code == 409
+    devices = FakeDevices()
+    async with SessionLocal() as db:
+        resident = await db.scalar(select(Resident).where(Resident.name == "A"))
+        assert resident is not None
+        resident.visit_location = None
+        await db.commit()
+
+    assert (await client.post(path, headers=staff)).status_code == 409
+    assert agent.state is None and not devices.temi.of_type("temi.goto")
+    async with SessionLocal() as db:
+        assert await db.scalar(select(VisitPlan)) is None

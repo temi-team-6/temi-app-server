@@ -104,6 +104,11 @@ async def judge_visit() -> dict[str, Any]:
     return await _guard(twin.judge_visit())
 
 
+@router.post("/visits/now")
+async def visit_now() -> dict[str, Any]:
+    return await _guard(twin.visit_now())
+
+
 @router.put("/visits/settings")
 async def visit_settings(body: VisitSettingsIn) -> dict[str, Any]:
     return await _guard(twin.set_visit_settings(body.revisit_minutes, body.auto_visit))

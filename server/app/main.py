@@ -32,7 +32,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await seed_if_empty()
     # 재시작 전에 진행 중이던 검사는 이어 갈 수 없으므로 중단으로 닫는다.
     await agent.close_orphaned_sessions("server_restarted")
+    # 재방문 예약과 트윈에서 바꾼 방문 설정은 DB에 있어 서버를 다시 띄워도 이어 간다.
+    await agent.load_visits()
+    agent.start_planner()
     yield
+    agent.stop_planner()
     await engine.dispose()
 
 

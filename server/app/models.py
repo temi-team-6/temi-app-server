@@ -78,6 +78,12 @@ class ObservationSource(StrEnum):
     SYSTEM = "system"
 
 
+class VisitStatus(StrEnum):
+    PENDING = "pending"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -97,6 +103,8 @@ class Resident(Base):
     rfid_tag: Mapped[str] = mapped_column(String(64), unique=True)
     birth_year: Mapped[int | None] = mapped_column()
     guardian_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # 어르신이 주로 계시는 곳의 Temi 저장 위치. 있어야 에이전트가 찾아간다(agent/visit.py)
+    visit_location: Mapped[str | None] = mapped_column(String(50))
 
 
 class TestSession(Base):
@@ -185,6 +193,30 @@ class ChatMessage(Base):
     text: Mapped[str] = mapped_column(Text)
     mock: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class VisitPlan(Base):
+    """에이전트가 어르신을 찾아갈 일. 재방문 예약은 미래 시각, 바로 간 방문은 그때 시각으로 남는다. 하루 방문 상한은 done을 센다."""
+
+    __tablename__ = "visit_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    resident_id: Mapped[int] = mapped_column(ForeignKey("residents.id"), index=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[VisitStatus] = mapped_column(_enum(VisitStatus), default=VisitStatus.PENDING)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("test_sessions.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AgentSetting(Base):
+    """트윈에서 바꾸는 에이전트 설정(재방문 간격, 자동 방문). 환경 변수와 달리 서버를 다시 띄워도 남는다."""
+
+    __tablename__ = "agent_settings"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSON)
 
 
 class Observation(Base):

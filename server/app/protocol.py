@@ -118,6 +118,13 @@ class VideoCallResult(BaseModel):
     answered: bool
 
 
+class PresenceResult(BaseModel):
+    """presence.check에 대한 Pi의 답. Pi 카메라로 본 지금 화면."""
+
+    request_id: str
+    persons: int | None = Field(None, description="화면에 보이는 사람 수. 카메라 프레임이 없거나 측정 중이면 null")
+
+
 EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     "rfid.scanned": RfidScanned,
     "trial.ready": TrialReady,
@@ -132,4 +139,5 @@ EVENT_PAYLOADS: dict[str, type[BaseModel]] = {
     "temi.arrived": Arrived,
     "temi.goto_failed": GotoFailed,
     "video_call.result": VideoCallResult,
+    "presence.result": PresenceResult,
 }

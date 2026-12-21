@@ -58,7 +58,8 @@ async def seed() -> None:
         await db.flush()
 
         residents = {
-            "A": Resident(name="A", rfid_tag="RFID-A-0001", birth_year=1948, guardian_id=users["guardian_a"].id),
+            "A": Resident(name="A", rfid_tag="RFID-A-0001", birth_year=1948, guardian_id=users["guardian_a"].id,
+                           visit_location="test_spot"),
             "B": Resident(name="B", rfid_tag="RFID-B-0002", birth_year=1945, guardian_id=users["guardian_b"].id),
         }
         db.add_all(residents.values())

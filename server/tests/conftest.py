@@ -10,6 +10,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://temi:temi@localhost:55432/temi_test"
 )
 os.environ["LEAD_IN_S"] = "0"
+# 먼저 찾아가는 방문은 방문 시간에만 간다. 테스트는 언제 돌려도 같아야 하므로 하루 종일로 둔다.
+os.environ["VISIT_HOURS"] = "0-24"
 os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes"
 os.environ["ANTHROPIC_API_KEY"] = ""
 
@@ -61,6 +63,8 @@ async def fresh_state(migrated_schema: None) -> AsyncIterator[None]:
     agent.state = None
     agent.last_card = None
     agent.temi_location = None
+    await agent.load_visits()
+    agent.last_visit_judgment = None
     agent._speaking.clear()
     agent._temi_lines.clear()
     yield

@@ -69,7 +69,7 @@ class Twin:
                     raise TwinError(f"이 시나리오는 가상 {device}가 필요한데, 실제 {device}가 연결돼 있습니다.")
                 continue
             devices.attach(device)
-        devices.walk, devices.call_answers, devices.game_result = None, [], None
+        devices.walk, devices.call_answers, devices.game_result, devices.presence = None, [], None, 1
         self.running, self.last_error = scenario_id, None
         self.task = asyncio.create_task(self._run(scenario_id, Ctx(devices)))
         await monitor.broadcast()
@@ -139,6 +139,22 @@ class Twin:
             raise TwinError("진행 중인 검사가 있습니다. 먼저 중지하세요.")
         if not await hub.send_device("temi", make("temi.goto", {"location": location})):
             raise TwinError("Temi가 연결돼 있지 않습니다.")
+
+    async def judge_visit(self) -> None:
+        """에이전트가 지금 찾아갈지 바로 판단한다(자동 판단 주기를 기다리지 않는다). 가드레일은 그대로 적용된다."""
+        await agent.judge_visits("twin")
+
+    async def set_visit_settings(self, revisit_minutes: float | None, auto_visit: bool | None) -> None:
+        try:
+            await agent.set_visit_settings(revisit_minutes=revisit_minutes, auto_visit=auto_visit)
+        except ValueError as e:
+            raise TwinError(str(e)) from e
+
+    async def cancel_visit(self, plan_id: int) -> None:
+        try:
+            await agent.cancel_visit(plan_id)
+        except LookupError as e:
+            raise TwinError(str(e)) from e
 
     async def finish_game(self) -> None:
         game = monitor.world["game"]

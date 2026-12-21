@@ -1,0 +1,163 @@
+import pytest
+from sqlalchemy import select
+
+from app.agent import agent
+from app.config import settings
+from app.db import SessionLocal
+from app.models import Observation, SessionStatus, TestSession, VisitPlan, VisitStatus
+
+from .fakes import GOOD_WALK, FakeDevices
+
+A_ID, B_TAG = 1, "RFID-B-0002"
+
+
+async def plans(status: VisitStatus = VisitStatus.PENDING) -> list[VisitPlan]:
+    async with SessionLocal() as db:
+        return list(await db.scalars(select(VisitPlan).where(VisitPlan.status == status).order_by(VisitPlan.id)))
+
+
+async def last_session() -> TestSession:
+    async with SessionLocal() as db:
+        session = await db.scalar(select(TestSession).order_by(TestSession.id.desc()))
+    assert session is not None
+    return session
+
+
+async def arrive(devices: FakeDevices) -> None:
+    await agent.judge_visits("twin")
+    await devices.temi.wait_for("temi.ask")
+
+
+async def test_judgment_goes_to_the_resident_and_asks_who_they_are_before_anything(devices: FakeDevices) -> None:
+    judged = await agent.judge_visits("twin")
+    ask = await devices.temi.wait_for("temi.ask")
+
+    assert judged["action"] == "visit_now" and judged["resident_name"] == "A"
+    assert devices.temi.of_type("temi.goto")[0]["payload"] == {"location": "test_spot"}
+    assert devices.pi.of_type("presence.check") and devices.pi.of_type("listen.start")
+    assert "성함" in ask["payload"]["text"]
+    assert devices.pi.of_type("trial.start") == []
+    assert agent.state is not None and agent.state.mode == "visit_identity"
+    assert [p.status for p in await plans(VisitStatus.DONE)] == [VisitStatus.DONE]
+
+
+async def test_name_then_yes_starts_the_walk_test(devices: FakeDevices) -> None:
+    devices.walk = GOOD_WALK
+    await arrive(devices)
+
+    await devices.send("pi", "speech.heard", {"text": "네 제가 A예요"})
+    offer = await devices.temi.wait_for("temi.ask", lambda m: "검사" in m["payload"]["text"])
+    await devices.send("pi", "speech.heard", {"text": "네 할게요"})
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle", timeout=10)
+
+    assert offer is not None
+    assert {m["payload"]["condition"] for m in devices.pi.of_type("trial.start")} == {"single", "animals", "countdown"}
+    assert (await last_session()).status == SessionStatus.COMPLETED
+
+
+async def test_later_schedules_a_revisit_after_the_interval_set_in_the_twin(devices: FakeDevices) -> None:
+    await agent.set_visit_settings(revisit_minutes=7)
+    await arrive(devices)
+
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
+    await devices.temi.wait_for("temi.ask", lambda m: "검사" in m["payload"]["text"])
+    await devices.send("pi", "speech.heard", {"text": "지금은 피곤해요 이따가 할게요"})
+    said = await devices.temi.wait_for("temi.say", lambda m: "다시 올게요" in m["payload"]["text"])
+
+    assert "7분" in said["payload"]["text"]
+    (plan,) = await plans()
+    assert 6.5 * 60 < (plan.due_at - (await last_session()).started_at).total_seconds() < 7.5 * 60
+    assert (await last_session()).end_reason == "visit_later"
+    assert agent.visit_plans[0]["id"] == plan.id
+
+
+async def test_someone_elses_card_is_not_taken_as_the_resident(devices: FakeDevices) -> None:
+    await arrive(devices)
+
+    await devices.send("pi", "rfid.scanned", {"tag": B_TAG})
+    again = await devices.temi.wait_for("temi.ask", lambda m: "B님 카드" in m["payload"]["text"])
+
+    assert "A님 카드" in again["payload"]["text"]
+    assert agent.state is not None and agent.state.mode == "visit_identity"
+    assert devices.pi.of_type("trial.start") == []
+
+
+async def test_nobody_in_view_schedules_a_revisit_without_talking(devices: FakeDevices) -> None:
+    devices.presence = 0
+
+    await agent.judge_visits("twin")
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
+
+    assert devices.temi.of_type("temi.ask") == []
+    assert (await last_session()).end_reason == "visit_absent"
+    assert len(await plans()) == 1
+
+
+async def test_no_reply_asks_once_more_then_schedules_a_revisit(devices: FakeDevices,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "visit_reply_s", 0.05)  # 대답을 기다리는 시간 자체가 시험 대상이다
+
+    await agent.judge_visits("twin")
+    await devices.temi.wait_for("temi.show", lambda m: m["payload"].get("screen") == "idle")
+
+    assert len(devices.temi.of_type("temi.ask")) == 2
+    assert (await last_session()).end_reason == "visit_no_reply"
+    assert len(await plans()) == 1
+
+
+async def test_a_due_revisit_is_carried_out_by_the_planner(devices: FakeDevices) -> None:
+    await agent.set_visit_settings(revisit_minutes=1)
+    await agent._schedule_revisit(A_ID, "테스트")
+    async with SessionLocal() as db:
+        (plan,) = list(await db.scalars(select(VisitPlan)))
+        plan.due_at = plan.due_at.replace(year=2000)
+        await db.commit()
+
+    await agent.check_visits()
+    await devices.temi.wait_for("temi.ask")
+
+    assert await plans() == []
+    assert agent.last_visit_judgment is not None and agent.last_visit_judgment["trigger"] == "plan"
+    assert agent.state is not None and agent.state.mode == "visit_identity"
+
+
+async def test_guardrails_keep_the_agent_from_visiting(devices: FakeDevices, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "visit_hours", "0-0")
+    judged = await agent.judge_visits("twin")
+    assert judged["action"] == "wait" and "방문 시간" in judged["reason"]
+
+    monkeypatch.setattr(settings, "visit_hours", "0-24")
+    monkeypatch.setattr(settings, "visit_max_per_day", 0)
+    judged = await agent.judge_visits("twin")
+    assert judged["action"] == "wait" and "번 찾아갔다" in judged["reason"]
+
+    assert devices.temi.of_type("temi.goto") == []
+
+
+async def test_a_visit_is_not_started_while_a_walk_test_runs(devices: FakeDevices) -> None:
+    await devices.send("pi", "rfid.scanned", {"tag": B_TAG})
+    await devices.pi.wait_for("trial.start")
+
+    judged = await agent.judge_visits("twin")
+
+    assert judged["action"] == "wait" and "다른 검사" in judged["reason"]
+    assert agent.state is not None and agent.state.resident_name == "B"
+
+
+async def test_visit_settings_survive_a_restart(fresh_state: None) -> None:
+    await agent.set_visit_settings(revisit_minutes=12, auto_visit=False)
+    agent.visit_settings = {}
+
+    await agent.load_visits()
+
+    assert agent.visit_settings["revisit_minutes"] == 12 and agent.visit_settings["auto_visit"] is False
+    with pytest.raises(ValueError):
+        await agent.set_visit_settings(revisit_minutes=0)
+
+
+async def test_the_visit_reason_is_left_for_staff_and_guardian(devices: FakeDevices) -> None:
+    await arrive(devices)
+
+    async with SessionLocal() as db:
+        notes = list(await db.scalars(select(Observation.text).where(Observation.resident_id == A_ID)))
+    assert any(n.startswith("A님을 찾아가요. 이유:") for n in notes)

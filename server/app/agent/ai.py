@@ -26,7 +26,7 @@ SYSTEM = """너는 요양시설에서 어르신의 보행 검사를 진행하는
 MAX_SAY = 90
 BANNED = ("치매", "파킨슨", "뇌졸중", "진단", "질환", "다시 올게", "다시 찾아", "다음에 다시", "결과를 알려")
 DIALOG_TURNS = 12
-SILENT_ACTIONS = frozenset({"ignore"})
+SILENT_ACTIONS = frozenset({"ignore", "wait"})  # wait: 방문 판단에서 지금은 찾아가지 않는다
 
 
 @dataclass(frozen=True)

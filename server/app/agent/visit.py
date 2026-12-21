@@ -49,7 +49,9 @@ VISIT_DEFAULTS: dict[str, Any] = {"revisit_minutes": 3.0, "auto_visit": True}
 REVISIT_MINUTES_RANGE = (1.0, 240.0)
 # 어르신의 대답을 기다리는 단계. visit_moving 동안 들린 말은 Temi가 움직이는 중이라 버린다.
 TALK_MODES = ("visit_identity", "visit_offer")
-MAX_ASKS = 2
+# 한 단계(본인 확인, 검사 제안)에서 묻는 최대 횟수. 대답이 없거나 못 알아들어 다시 묻는 것도 센다.
+# 상한이 없으면 Pi 마이크가 잡음을 들을 때마다 끌없이 다시 물었다(2026-12-21).
+MAX_ASKS = 3
 YES_WORDS = ("네", "예", "응", "그래", "좋아", "할게", "해요", "해볼게", "할래")
 LATER_WORDS = ("이따", "나중", "있다가", "피곤", "좀 쉬", "바빠", "바쁘", "지금은")
 GREET_SAY = "{name}님, 안녕하세요. 저 Temi예요. 성함을 말씀해 주시거나 카드를 대 주시겠어요?"
@@ -60,8 +62,12 @@ WRONG_CARD_SAY = "{other}님 카드네요. 저는 {name}님을 찾아왔어요. 
 WRONG_PERSON_SAY = "그러시군요. {name}님을 찾아왔어요. 방해해서 죄송해요."
 LATER_SAY = "알겠어요. {minutes}분 뒤에 다시 올게요."
 NO_REPLY_SAY = "지금은 바쁘신가 봐요. {minutes}분 뒤에 다시 올게요."
+UNCLEAR_SAY = "제가 말씀을 잘 알아듣지 못했어요. {minutes}분 뒤에 다시 올게요."
+NO_REPLY = ("대답이 없으셔서", NO_REPLY_SAY, "visit_no_reply")
+UNCLEAR = ("말씀을 알아듣지 못해", UNCLEAR_SAY, "visit_unclear")
 GAME_SAY = "그럼 걷기 대신 앉아서 하는 게임을 해볼게요."
 MOVE_FAILED_SAY = "찾아가는 길이 막혔어요. 선생님께 알릴게요."
+PAIN_LISTEN_S = 120.0
 TOD_LABEL = {"morning": "오전", "afternoon": "오후", "evening": "저녁"}
 
 
@@ -360,23 +366,38 @@ class VisitFlow(CareFlow):
         if answer is not None and not answer.done():
             answer.set_result(m)
 
-    async def _visit_ask(self, text: str) -> None:
-        """묻고, 검사 밖이라도 Pi 마이크가 대답을 듣게 하고, 대답이 없을 때를 대비한다."""
+    async def _visit_ask(self, text: str, gave_up: tuple[str, str, str] = NO_REPLY) -> None:
+        """묻는다. 이 단계에서 이미 MAX_ASKS번 물었으면 더 묻지 않고 gave_up(이유, 대사, 끝난 이유)으로 재방문을 예약한다."""
         st = self._require_state()
-        await self._temi("temi.ask", {"text": text})
-        await self._pi("listen.start", {"seconds": settings.visit_reply_s + settings.say_done_timeout_s})
-        st.gate = asyncio.create_task(self._wait_reply(st, st.mode))
+        if st.visit_asks >= MAX_ASKS:
+            why, say, end_reason = gave_up
+            await self._end_visit_later(why, say, end_reason=end_reason)
+            return
+        st.visit_asks += 1
+        st.gate = asyncio.create_task(self._ask_then_listen(st, st.mode, text))
         st.gate.add_done_callback(_log_task_error)
 
-    async def _wait_reply(self, st: SessionState, mode: str) -> None:
+    async def _ask_then_listen(self, st: SessionState, mode: str, text: str) -> None:
+        """Temi가 말하는 동안은 Pi 마이크를 멈추고, 말을 끝낸 뒤(temi.say_done)에 열어 대답을 기다린다.
+
+        묻는 동안 마이크가 열려 있으면 Temi 자기 목소리가 잘못 받아 적혀('저는 테니예요') 어르신 대답으로 들어왔다.
+        받아 적기는 몇 초 늦게 도착하므로 들을 때만 버려서는 부족하고, 아예 녹음하지 않는다.
+        질문은 temi.say로 보낸다: Temi 앱은 temi.ask가 끝나도 say_done을 보내지 않는다.
+        """
+        st.visit_speaking = True
+        try:
+            await self._pi("listen.stop", {})
+            await self._say_and_wait(text)
+        finally:
+            st.visit_speaking = False
+        if self._superseded(st, mode):
+            return
+        st.heard.clear()
+        await self._pi("listen.start", {"seconds": settings.visit_reply_s})
         await asyncio.sleep(settings.visit_reply_s)
         if self._superseded(st, mode):
             return
-        st.visit_asks += 1
-        if st.visit_asks < MAX_ASKS:
-            await self._visit_ask(ASK_AGAIN_SAY if mode == "visit_identity" else OFFER_AGAIN_SAY)
-            return
-        await self._end_visit_later("대답이 없으셔서", NO_REPLY_SAY, end_reason="visit_no_reply")
+        await self._visit_ask(ASK_AGAIN_SAY if mode == "visit_identity" else OFFER_AGAIN_SAY)
 
     async def _end_visit_later(self, why: str, say: str | None, *, end_reason: str = "visit_later",
                                ai_say: str | None = None) -> None:
@@ -405,10 +426,9 @@ class VisitFlow(CareFlow):
             self.last_card = (card.id, time.monotonic())
             await self._identified(st, "카드")
         elif card is not None:
-            await self._visit_ask(WRONG_CARD_SAY.format(other=card.name, name=st.resident_name))
+            await self._visit_ask(WRONG_CARD_SAY.format(other=card.name, name=st.resident_name), UNCLEAR)
         else:
-            await self._temi("temi.say", {"text": UNKNOWN_CARD_SAY})
-            await self._visit_ask(ASK_AGAIN_SAY)
+            await self._visit_ask(f"{UNKNOWN_CARD_SAY} {ASK_AGAIN_SAY}", UNCLEAR)
 
     async def _handle_speech(self, st: SessionState, text: str) -> None:
         if st.mode == "visit_moving":
@@ -416,6 +436,9 @@ class VisitFlow(CareFlow):
             return
         if st.mode not in TALK_MODES:
             await super()._handle_speech(st, text)
+            return
+        if st.visit_speaking:
+            log.info("ignored speech while Temi is asking: %s", text)
             return
         st.dialog.append(("어르신", text))
         if st.mode == "visit_identity":
@@ -428,8 +451,9 @@ class VisitFlow(CareFlow):
             "visit_identity", f"{st.resident_name}님을 찾아와 성함을 여쭈었고 '{text}'라는 말을 들었다.",
             {"confirmed": f"{st.resident_name}님 본인이라고 했다(성함을 말하거나 맞다고 함)",
              "not_resident": f"{st.resident_name}님이 아닌 다른 분이라고 했다",
-             "ask_again": "성함을 알 수 없거나 다른 말이다: 성함이나 카드를 다시 부탁한다",
-             "ignore": "어르신이 로봇에게 한 말이 아니다(say는 빈 문자열)"},
+             "ask_again": "어르신이 대답하셨지만 성함을 알 수 없다: 성함이나 카드를 다시 부탁한다",
+             "ignore": "어르신이 로봇에게 한 말이 아니다. 잡음, 뜻없는 짧은 조각, 다른 사람 말, Temi가 한 말이 잘못 "
+                       "받아 적힌 것 같은 말('저는 테니예요' 등)이면 이것을 고른다(say는 빈 문자열)"},
         )
         if self._superseded(st, "visit_identity"):
             return
@@ -448,7 +472,7 @@ class VisitFlow(CareFlow):
             await self._observe(st.resident_id, ObservationSource.AGENT, f"찾아간 자리에 다른 분이 계셨어요('{text}').")
             await self._finish(SessionStatus.ABORTED, "visit_wrong_person")
         else:
-            await self._visit_ask(say or ASK_AGAIN_SAY)
+            await self._visit_ask(say or ASK_AGAIN_SAY, UNCLEAR)
 
     async def _identified(self, st: SessionState, how: str, say: str | None = None) -> None:
         log.info("visit %s: resident confirmed by %s", st.session_id, how)
@@ -496,5 +520,6 @@ class VisitFlow(CareFlow):
             await self._announce_session()
             st.mode = "pain_check"
             await self._temi("temi.ask", {"text": say or PAIN_ASK})
+            await self._pi("listen.start", {"seconds": PAIN_LISTEN_S})  # 검사 메시지가 없어 Pi가 스스로 듣지 않는다
         else:
-            await self._visit_ask(say or OFFER_AGAIN_SAY)
+            await self._visit_ask(say or OFFER_AGAIN_SAY, UNCLEAR)

@@ -102,7 +102,8 @@ Temi 내장 TTS가 딱딱해서, 고정 대사는 Google Gemini TTS(Leda 목소�
 | `trial.abort` | `{trial_id, reason}` | 측정을 취소한다. 결과를 보내지 않는다 |
 | `game.start` | `{game_id, game_type, level}` | LED 버튼 패드 게임을 시작한다(`whack`만) |
 | `game.abort` | `{}` | 게임을 중단한다 |
-| `listen.start` | `{seconds}` | 먼저 찾아간 방문에서 Temi가 물었다. 검사 밖이라도 그 시간 동안 마이크로 듣고 `speech.heard`로 보낸다(5-1장) |
+| `listen.stop` | `{}` | 먼저 찾아간 방문에서 Temi가 묻기 시작했다. 마이크를 멈춰 Temi 자기 목소리를 녹음하지 않는다(5-1장) |
+| `listen.start` | `{seconds}` | Temi가 묻기를 끝냈다(`temi.say_done`). 마이크를 다시 켜고, 검사 밖이라도 그 시간 동안 듣고 `speech.heard`로 보낸다(5-1장) |
 | `presence.check` | `{request_id}` | 카메라에 지금 보이는 사람 수를 `presence.result`로 답한다. 측정 중이거나 프레임이 없으면 `persons: null` |
 
 ### Pi → 서버
@@ -261,12 +262,14 @@ trial.completed ─▶ 유효 판정
 방문 판단(예약 시각 도래=규칙, 그 밖에는 AI가 기록을 보고 지금 갈지·이유)
  ├─ temi.goto (visit_location) ──▶ 도착(못 가면 요양사 확인 요청, 끝)
  ├─ presence.check ──▶ Pi ── presence.result (0명이면 재방문 예약, 끝)
- ├─ temi.ask "성함을 말씀해 주시거나 카드를 대 주시겠어요?" + listen.start
+ ├─ listen.stop → temi.say "성함을 말씀해 주시거나 카드를 대 주시겠어요?" → say_done → listen.start
  │    이름(AI 판단) 또는 그 분 카드(rfid.scanned) → 확인됨 / 다른 분 카드 → 그 분 카드를 부탁
- ├─ temi.ask "같이 걸기 검사를 해볼까요?" + listen.start
+ ├─ listen.stop → temi.say "같이 걸기 검사를 해볼까요?" → say_done → listen.start
  │    수락 → 보행 검사(5장, 같은 세션) / 나중에 → 재방문 예약 / 게임 / 거부 → 요양사 알림 / 통증 → 통증 확인
- └─ 대답 없음(25초, VISIT_REPLY_S) → 한 번 더 묻고, 그래도 없으면 재방문 예약
+ └─ 대답 없음(말을 끝낸 뒤 15초, VISIT_REPLY_S) 또는 못 알아들음 → 다시 묻기. 한 단계에서 3번 물어도 안 되면 재방문 예약
 ```
+
+듣는 때: Temi가 묻는 동안은 Pi 마이크를 멈추고(`listen.stop`), 말을 끝낸 뒤(`temi.say_done`)에만 연다(`listen.start`). 그동안 들어온 말은 서버도 버린다. 묻는 동안 마이크를 열어 두었더니 Temi 자기 목소리가 잘못 받아 적혀('저는 테니예요') 대답으로 들어오고, Temi가 끌없이 다시 물었다(2026-12-21). 질문은 `temi.ask`가 아니라 `temi.say`로 보낸다: Temi 앱은 `temi.ask`가 끝나도 `say_done`을 보내지 않는다.
 
 - 계기: 서버가 30초마다 예약을 확인하고, 자동 판단을 켜면 30분(`VISIT_JUDGE_MIN`)마다 갈지 판단한다. 트윈의 "지금 방문 판단"은 바로 판단한다. AI 판단이 없으면 오늘 아직 걸기 검사를 하지 않았을 때 간다.
 - 가드레일(규칙): 다른 검사 중, Temi 끊김, 방문 시간(`VISIT_HOURS`, 기본 9-20) 밖이면 가지 않고 예약은 둔다. 하루 상한(`VISIT_MAX_PER_DAY`, 기본 6, 재방문 포함)을 넘으면 예약을 취소한다. 통증 키워드는 AI가 넘길 수 없고, 안전 신호는 검사 때와 같다. "N분 뒤에 다시 올게요"는 예약을 잡은 뒤 시스템이 덧붙인다(AI는 약속하지 못한다).

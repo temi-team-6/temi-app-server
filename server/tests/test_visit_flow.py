@@ -8,6 +8,7 @@ from app.hub import hub
 from app.models import Observation, SessionStatus, TestSession, VisitPlan, VisitStatus
 
 from .fakes import GOOD_WALK, FakeDevices, FakeSocket
+from .test_ai_agent import use_ai
 
 A_ID, B_TAG = 1, "RFID-B-0002"
 
@@ -91,6 +92,47 @@ async def test_a_latin_name_said_aloud_is_taken_as_the_resident(devices: FakeDev
     await devices.send("pi", "speech.heard", {"text": "에이예요"})  # A님이 이름을 말하면 이렇게 받아 적힌다
 
     assert agent.state is not None and agent.state.mode == "visit_offer"
+
+
+@pytest.mark.parametrize("answer", ["A", "에이", "에이예요", "A A A A", "에이, 에이."])
+async def test_native_visit_confirms_a_without_ai_and_uses_pi_for_walking(
+    devices: FakeDevices, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    monkeypatch.setattr(devices.temi, "virtual", False)
+    ai = use_ai(monkeypatch, {"성함을 여쭈었고": {"action": "ask_again", "say": "다시 말씀해 주세요."}})
+    await agent.demo_visit("RFID-A-0001")
+    first = await devices.temi.wait_for("temi.ask")
+    await devices.send("temi", "speech.heard", {"text": answer}, reply_to=first["id"])
+    offer = await devices.temi.wait_for("temi.ask", lambda m: m["id"] != first["id"])
+
+    assert ai.situations == []
+    assert agent.state is not None and agent.state.mode == "visit_offer"
+    assert devices.pi.of_type("listen.stop") and not devices.pi.of_type("listen.start")
+    await devices.send("temi", "speech.heard", {"text": "네 할게요"}, reply_to=offer["id"])
+    start = await devices.pi.wait_for("trial.start")
+    assert start["payload"]["condition"] == "single"
+
+
+async def test_native_visit_rejects_stale_or_negated_answers_and_keeps_pain_on_temi(
+    devices: FakeDevices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(devices.temi, "virtual", False)
+    await agent.demo_visit("RFID-A-0001")
+    first = await devices.temi.wait_for("temi.ask")
+    await devices.send("pi", "speech.heard", {"text": "A"})
+    await devices.send("temi", "speech.heard", {"text": "A"}, reply_to="old")
+    await devices.send("temi", "speech.heard", {"text": "A가 아니에요"}, reply_to=first["id"])
+    again = await devices.temi.wait_for("temi.ask", lambda m: m["id"] != first["id"])
+    assert agent.state is not None and agent.state.mode == "visit_identity"
+    mark = devices.temi.mark()
+    await devices.send("pi", "rfid.scanned", {"tag": "RFID-A-0001"})
+    offer = await devices.temi.wait_for("temi.ask", after=mark)
+    await devices.send("temi", "speech.heard", {"text": "아파요"}, reply_to=again["id"])
+    mark = devices.temi.mark()
+    await devices.send("temi", "speech.heard", {"text": "무릎이 아파요"}, reply_to=offer["id"])
+    await devices.temi.wait_for("temi.ask", after=mark)
+    assert agent.snapshot()["mode"] == "pain_check"
+    assert not devices.pi.of_type("listen.start")
 
 
 async def test_someone_elses_card_is_not_taken_as_the_resident(devices: FakeDevices) -> None:

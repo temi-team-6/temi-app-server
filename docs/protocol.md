@@ -262,14 +262,16 @@ trial.completed ─▶ 유효 판정
 방문 판단(예약 시각 도래=규칙, 그 밖에는 AI가 기록을 보고 지금 갈지·이유)
  ├─ temi.goto (visit_location) ──▶ 도착(못 가면 요양사 확인 요청, 끝)
  ├─ presence.check ──▶ Pi ── presence.result (0명이면 재방문 예약, 끝)
- ├─ listen.stop → temi.say "성함을 말씀해 주시거나 카드를 대 주시겠어요?" → say_done → listen.start
+ ├─ listen.stop → temi.ask "성함을 말씀해 주시거나 카드를 대 주시겠어요?" → Temi 내장 인식
  │    이름(AI 판단) 또는 그 분 카드(rfid.scanned) → 확인됨 / 다른 분 카드 → 그 분 카드를 부탁
- ├─ listen.stop → temi.say "같이 걸기 검사를 해볼까요?" → say_done → listen.start
+ ├─ listen.stop → temi.ask "같이 걷기 검사를 해볼까요?" → Temi 내장 인식
  │    수락 → 보행 검사(5장, 같은 세션) / 나중에 → 재방문 예약 / 게임 / 거부 → 요양사 알림 / 통증 → 통증 확인
- └─ 대답 없음(말을 끝낸 뒤 15초, VISIT_REPLY_S) 또는 못 알아들음 → 다시 묻기. 한 단계에서 3번 물어도 안 되면 재방문 예약
+ └─ 대답 없음 또는 못 알아들음 → 다시 묻기. 한 단계에서 3번 물어도 안 되면 재방문 예약(시연은 종료)
 ```
 
-듣는 때: Temi가 묻는 동안은 Pi 마이크를 멈추고(`listen.stop`), 말을 끝낸 뒤(`temi.say_done`)에만 연다(`listen.start`). 그동안 들어온 말은 서버도 버린다. 묻는 동안 마이크를 열어 두었더니 Temi 자기 목소리가 잘못 받아 적혀('저는 테니예요') 대답으로 들어오고, Temi가 끌없이 다시 물었다(2026-12-21). 질문은 `temi.ask`가 아니라 `temi.say`로 보낸다: Temi 앱은 `temi.ask`가 끝나도 `say_done`을 보내지 않는다.
+실기에서는 앱의 듣기를 **Temi 내장 인식**으로 설정한다. 방문 질문은 `temi.ask`로 보내고 해당 질문의 `id`가 `reply_to`인 `speech.heard`만 받는다. `say_done`이 없으므로 무응답 제한은 질문 전송 후 `SAY_DONE_TIMEOUT_S + VISIT_REPLY_S`이고, 답이 오면 바로 처리한다. A님의 단독 이름·반복 발음(`에이`, `에이예요`, `A A A A` 등)은 AI 판단 없이 확인한다. 보행 측정은 기존처럼 Pi에서 한다.
+
+가상 기기 시나리오에서는 `temi.say` → `temi.say_done` → `listen.start`로 가상 Pi가 답변할 수 있게 한다.
 
 - 계기: 서버가 30초마다 예약을 확인하고, 자동 판단을 켜면 30분(`VISIT_JUDGE_MIN`)마다 갈지 판단한다. AI 판단이 없으면 오늘 아직 걷기 검사를 하지 않았을 때 간다.
 - 트윈의 **A님 바로 찾아가기**(`POST /api/twin/visits/now`, 요양사 전용)는 연결된 Temi로 A님의 저장 위치에 한 번만 방문한다. 방문 여부 판단과 하루 상한을 건너뛰며 방문 횟수에 넣거나 재방문을 예약하지 않는다. 방문 시간, 기기 연결, 진행 중인 검사·시나리오, 목적지 설정은 확인한다. 도착 후에는 실제 대답이나 카드를 기다린다. 기존 `/visits/judge`는 판단 전용이다.

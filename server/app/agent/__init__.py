@@ -110,6 +110,13 @@ class Agent(GuardianFlow):
                 await self._on_game_request(payload)
             case GameFailed():
                 await self._on_game_failed(payload)
+            case SpeechHeard() if device == "pi" and self.state is not None and self.state.visit_temi_asr:
+                log.info("ignored delayed Pi speech during a Temi visit")
+            case SpeechHeard(text=text) if device == "temi" and hub.device_modes()["temi"] == "real":
+                st = self.state
+                if st is not None and st.temi_question is not None and st.temi_question == env.reply_to:
+                    st.temi_question = None
+                    await self._on_speech(text)
             case SpeechHeard(text=text) if device == "pi" and self._is_temi_echo(text):
                 log.info("ignored Temi's own voice heard by the pi mic: %s", text)
             case SpeechHeard(text=text):
